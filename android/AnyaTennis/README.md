@@ -71,3 +71,13 @@ ANYA2_PERCEPTION_FIXTURES=/tmp/pfx ANYA2_REPLAY=/tmp/anya2_replay ./gradlew :per
 `LiveMatchAnalysisTest` replays each match's pose samples through the camera queue. The
 camera warps are Python's, with 10% failing at random. It checks that committed warps never
 change and that `finish()` equals `runBatch` with the finished track.
+
+## `:app` (the Android app)
+
+Port of `ios/AnyaTennis/AnyaTennis`: `app/` (AppModel, MatchController, RecordingService), `capture/` (Camera2 4K30 → one GL pipeline → HEVC master in a fragmented MP4, 960x540 near and native far-band H.264 proxies in 2 s segments), `analysis/` (AnalysisScheduler, LiteRT pose, OpenCV 4.12 through JNI in `src/main/cpp`), `output/` (passthrough reel, Gallery, hidden YouTube), `screens/` (Compose), `storage/`.
+
+- The pose model `app/src/main/assets/pose.tflite` is git-ignored; make it with `ios/AnyaTennis/tools/export_pose_tflite.py`.
+- Debug replay through the real recording path: copy a clip into the app's files (`adb shell run-as com.build2launch.anyatennis cp /data/local/tmp/x.mp4 files/x.mp4`), then `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es replay /data/data/com.build2launch.anyatennis/files/x.mp4 --es corners x1,y1,...,x4,y4 --ef speed 0`.
+- The arm64 emulator on Apple silicon kills XNNPACK with SIGILL, so on the emulator pose runs on the plain CPU kernels (slow). Real phones use the GPU delegate, else XNNPACK.
+- Reel cuts start on the key frame at or before each point (up to 1 s early): MediaMuxer has no edit lists.
+- Release: `./gradlew :app:bundleRelease`, signed from `keystore.properties` (see PLAY_STORE.md).

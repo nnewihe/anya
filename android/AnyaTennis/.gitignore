@@ -7,3 +7,4 @@ keystore.properties
 *.tflite
 .idea/
 *.iml
+.cxx/

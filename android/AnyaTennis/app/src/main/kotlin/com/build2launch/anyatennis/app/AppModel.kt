@@ -1,0 +1,269 @@
+// AppModel.kt -- which screen is up, and the match it is about (AppModel in
+// AnyaTennisApp.swift). One per process (AnyaTennisApp.model), so the camera
+// and a recording outlive the activity being recreated or sent to the back.
+//
+// Screens, in the order a match goes through them:
+//   list        home: past matches, "New match", interrupted matches
+//   calibrate   camera preview; tap the four singles corners
+//   record      recording, with live analysis status; Stop
+//   paused      after the camera was taken or a writer failed: resume or finish
+//   finish      analysis catches up and the reel is cut; match info typed meanwhile
+//   detail      the reel: play, save to the Gallery, share, YouTube
+package com.build2launch.anyatennis.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.build2launch.anya2.engine.Point2
+import com.build2launch.anyatennis.capture.CameraSession
+import com.build2launch.anyatennis.capture.FramePipeline
+import com.build2launch.anyatennis.capture.FileReplay
+import com.build2launch.anyatennis.storage.MatchManifest
+import com.build2launch.anyatennis.storage.MatchStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class AppModel(private val context: Context) {
+    sealed class Screen {
+        data object List : Screen()
+        data object Calibrate : Screen()
+        data object Record : Screen()
+        data object Paused : Screen()
+        data object Finish : Screen()
+        data class Detail(val id: String) : Screen()
+    }
+
+    var screen by mutableStateOf<Screen>(Screen.List)
+        private set
+    var matches by mutableStateOf<List<MatchManifest>>(emptyList())
+        private set
+    var current by mutableStateOf<MatchController?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+    /** The live pipeline (camera or replay), for the preview. */
+    var pipeline by mutableStateOf<FramePipeline?>(null)
+        private set
+
+    val scope = MainScope()
+    private val camera = CameraSession(context)
+    private var choice: CameraSession.Choice? = null
+
+    init {
+        camera.onInterrupted = { why -> scope.launch { interrupted(why) } }
+    }
+
+    fun launch() = scope.launch {
+        withContext(Dispatchers.IO) { MatchStore.all().forEach { MatchController.recoverIfInterrupted(it) } }
+        refresh()
+    }
+
+    fun refresh() { matches = MatchStore.all() }
+
+    // ── the camera ────────────────────────────────────────────────────────
+
+    private val hasCamera get() = granted(Manifest.permission.CAMERA)
+    private val hasMicrophone get() = granted(Manifest.permission.RECORD_AUDIO)
+    private fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Open the camera into a pipeline (once; both stay open while a match is on screen). */
+    private suspend fun openCamera() {
+        if (camera.isOpen && pipeline != null) return
+        val chosen = choice ?: camera.choose().also { choice = it }
+        val made = pipeline ?: withContext(Dispatchers.IO) {
+            FramePipeline(CameraSession.WIDTH, CameraSession.HEIGHT, chosen.sensorFlipped)
+        }
+        pipeline = made
+        camera.open(chosen, made.inputSurface)
+    }
+
+    private fun closeCamera() {
+        camera.close()
+        pipeline?.close()
+        pipeline = null
+    }
+
+    /** The activity went to the back: let the camera go unless a part is being recorded. */
+    fun backgrounded() {
+        if (current?.isRecording != true && (screen == Screen.Calibrate || screen == Screen.Paused)) closeCamera()
+    }
+
+    /** The activity is back: reopen the camera for the screens that show it. */
+    fun foregrounded() {
+        if (screen == Screen.Calibrate && !camera.isOpen) scope.launch { runCatching { openCamera() }.onFailure { fail(it) } }
+    }
+
+    // ── moving between screens ────────────────────────────────────────────
+
+    fun newMatch() = scope.launch {
+        if (!hasCamera) { error = "Anya needs the camera to record the match. Allow it in Settings."; return@launch }
+        try {
+            openCamera()
+            screen = Screen.Calibrate
+        } catch (failure: Throwable) {
+            fail(failure)
+        }
+    }
+
+    /** The four tapped corners (analysis px): grab the calibration frame, create the match, record. */
+    fun calibrated(corners: List<Point2>) = scope.launch {
+        val pipeline = pipeline ?: return@launch
+        val frame = withContext(Dispatchers.IO) { pipeline.grabNear() }
+        if (frame == null) { error = "No picture from the camera yet."; return@launch }
+        try {
+            val controller = withContext(Dispatchers.IO) {
+                MatchController.create(corners, frame, context, pipeline.sourceWidth, pipeline.sourceHeight, CameraSession.FPS.toDouble())
+            }
+            show(controller)
+            record()
+        } catch (failure: Throwable) {
+            fail(failure)
+        }
+    }
+
+    private suspend fun record() {
+        val current = current ?: return
+        val pipeline = pipeline ?: return
+        current.onRecordingFailed = { _ ->
+            RecordingService.stop(context)
+            screen = Screen.Paused
+            refresh()
+        }
+        try {
+            RecordingService.start(context)
+            current.startRecording(pipeline, choice?.clockIsBoottime ?: false, hasMicrophone)
+            screen = Screen.Record
+        } catch (failure: Throwable) {
+            RecordingService.stop(context)
+            fail(failure)
+            refresh()
+            screen = Screen.List   // the match stays listed (calibrated) and can be recorded later
+        }
+    }
+
+    /** Resume recording an interrupted (paused or calibrated) match. */
+    fun resume(manifest: MatchManifest) = scope.launch {
+        if (current?.manifest?.id != manifest.id) show(MatchController(manifest, context))
+        if (!hasCamera) { error = "Anya needs the camera to record the match. Allow it in Settings."; return@launch }
+        try {
+            openCamera()
+            record()
+        } catch (failure: Throwable) {
+            fail(failure)
+        }
+    }
+
+    fun stop() = scope.launch {
+        val current = current ?: return@launch
+        screen = Screen.Finish
+        current.stop()
+        RecordingService.stop(context)
+        closeCamera()
+        refresh()
+    }
+
+    /** The notification's Stop: the same as the Stop button. */
+    fun stopFromNotification() { if (current?.isRecording == true) stop() else RecordingService.stop(context) }
+
+    /** Finish a paused or failed match without recording more. */
+    fun finish(manifest: MatchManifest) = scope.launch {
+        if (current?.manifest?.id != manifest.id) show(MatchController(manifest, context))
+        closeCamera()
+        screen = Screen.Finish
+        current?.update { it.copy(state = MatchManifest.State.finishing) }
+        current?.finish()
+        refresh()
+    }
+
+    fun showDetail(id: String) {
+        if (current?.manifest?.id != id) {
+            val manifest = runCatching { MatchStore.load(id) }.getOrNull() ?: return
+            show(MatchController(manifest, context))
+        }
+        screen = Screen.Detail(id)
+    }
+
+    fun home() {
+        if (current?.isRecording != true) {
+            current?.close()
+            current = null
+            closeCamera()
+        }
+        refresh()
+        screen = Screen.List
+    }
+
+    fun delete(id: String) {
+        if (current?.manifest?.id == id) { current?.close(); current = null }
+        runCatching { MatchStore.delete(id) }
+        refresh()
+    }
+
+    private fun show(controller: MatchController) {
+        if (current !== controller) current?.close()
+        current = controller
+    }
+
+    private suspend fun interrupted(why: String) {
+        // Only while recording: during Stop the part is already ending.
+        val current = current ?: return
+        if (!current.isRecording || screen != Screen.Record) { closeCamera(); return }
+        current.pauseRecording()
+        RecordingService.stop(context)
+        closeCamera()
+        current.error = "Recording paused: $why. What was recorded before is safe."
+        screen = Screen.Paused
+        refresh()
+    }
+
+    private fun fail(failure: Throwable) {
+        Log.w(TAG, "failed", failure)
+        error = failure.message ?: failure.toString()
+    }
+
+    // ── debug: a whole match from a file, through the real recording path ──
+
+    /** `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es replay /path.mp4 --es corners x1,y1,...,x4,y4 [--ef speed 1]` */
+    fun replay(file: File, corners: List<Point2>, speed: Double) = scope.launch {
+        try {
+            val format = withContext(Dispatchers.IO) { FileReplay.format(file) }
+            closeCamera()
+            val made = withContext(Dispatchers.IO) { FramePipeline(format.width, format.height, flip = false) }
+            pipeline = made
+            Log.i(TAG, "[replay] ${file.name} ${format.width}x${format.height} @ ${format.fps} at ${speed}x")
+            withContext(Dispatchers.IO) {
+                FileReplay.play(file, made, speed) { calibration ->
+                    runBlocking(Dispatchers.Main) {
+                        val controller = withContext(Dispatchers.IO) {
+                            MatchController.create(corners, calibration, context, format.width, format.height, format.fps)
+                        }
+                        show(controller)
+                        controller.startRecording(made, cameraClockIsBoottime = false, withAudio = false)
+                        screen = Screen.Record
+                    }
+                }
+            }
+            Log.i(TAG, "[replay] file done; stopping")
+            val controller = current ?: return@launch
+            screen = Screen.Finish
+            controller.stop()
+            closeCamera()
+            refresh()
+            val m = controller.manifest
+            Log.i(TAG, "[replay] state ${m.state}; reel ${m.reel}; error ${m.lastError ?: "none"}")
+        } catch (failure: Throwable) {
+            Log.e(TAG, "[replay] failed", failure)
+            fail(failure)
+        }
+    }
+
+    companion object { private const val TAG = "AnyaApp" }
+}

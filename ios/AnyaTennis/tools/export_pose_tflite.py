@@ -80,7 +80,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from export_pose_coreml import (CONF, FAR_SHAPES, IOU, NEAR_SHAPE, REPO, STRIDES, WEIGHTS,  # noqa: E402
                                 _iou, decode, letterbox, raw_head_model)
 
-OUT = os.path.join(REPO, "android", "AnyaTennis", "perception", "src", "main", "assets", "pose.tflite")
+OUT = os.path.join(REPO, "android", "AnyaTennis", "app", "src", "main", "assets", "pose.tflite")
 
 
 # ── the graph ────────────────────────────────────────────────────────────

@@ -4,7 +4,7 @@
 
 `export_pose_tflite.py` exports `pipeline/models/yolov8n-pose.pt` to TFLite for the Android app. It is the sibling of `export_pose_coreml.py`, and it imports `raw_head_model()`, `letterbox()` and `decode()` from there, so the head cut and the decode are the same code.
 
-**Output.** `android/AnyaTennis/perception/src/main/assets/pose.tflite` (git-ignored, 6.7 MB, fp16 weights). `--fp32-out PATH` also writes the 13.2 MB fp32 copy for parity tests.
+**Output.** `android/AnyaTennis/app/src/main/assets/pose.tflite` (git-ignored, 6.7 MB, fp16 weights). `--fp32-out PATH` also writes the 13.2 MB fp32 copy for parity tests.
 
 **Layout (NHWC).**
 
