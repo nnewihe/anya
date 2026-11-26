@@ -7,7 +7,8 @@ the same fixtures and tolerances. Published on Google Play as `com.build2launch.
 | Module | What | Status |
 |---|---|---|
 | **`:engine`** | anya2 stages 5–8 (tracks → end signals → detectors → reel), batch and live. Pure Kotlin, no Android. | **done: matches Python main exactly; live equals batch** |
-| `:perception` | letterbox, BT.601 decode, LiteRT pose, OpenCV camera track, far band, perception log | next (waits on the TFLite pose export) |
+| **`:perception`** | the pure half of Anya2Perception: decode, greyscale, letterbox, pose decode + NMS, the two passes, camera-track rules, perception log, live match analysis. Pure Kotlin. | **done: decode/grey/letterbox bit-exact with Python; live match = batch** |
+| `:app` perception runtime | LiteRT `PoseRunner`, OpenCV 4.12 `OpenCvOps` | next (waits on the TFLite pose export) |
 | `:app` | calibrate → record → live analysis → reel, gallery/share/YouTube | not started |
 
 ## `:engine`
@@ -46,3 +47,27 @@ the reel's segments with their notes; then live under random chunking equal to b
 `ANYA_DATA` folders (109k pose samples; 48 near serves, 165 far serves, 265 point ends, 145
 reel segments), all pass. The 13 trusted corpus clips still need a run once `/Volumes/Anya` is
 mounted.
+
+## `:perception`
+
+The model runtime and OpenCV plug in through two interfaces, `PoseRunner` (one per pass) and
+`OpenCvOps`, so every decision tests on the JVM.
+
+- **Decode is bit-exact with cv2.VideoCapture**, not approximate. `SwscaleBt601` reproduces
+  swscale's table-driven yuv2rgb with the default BT.601 coefficients, for full and limited
+  range. The iOS app uses vImage's BT.601 matrix, which is close but not exact.
+- **Greyscale uses OpenCV 4.13's 15-bit weights** (3735, 19235, 9798), which is what camera.py
+  runs in anya-build. The 14-bit weights the iOS port copied differ on about 0.1% of pixels.
+- **The letterbox** is a port of the Swift fixed-point INTER_LINEAR, equal to Ultralytics'
+  LetterBox at 640 (near) and 960 (far, upscaled).
+- **`PerceptionLog`** writes the iOS byte format, so a log from either app replays on the other.
+
+```bash
+~/.pyenv/versions/anya-build/bin/python android/AnyaTennis/tools/make_perception_fixtures.py /tmp/pfx \
+    near=WORK/x_proxy540.mp4 far=WORK/x_farband.mp4
+ANYA2_PERCEPTION_FIXTURES=/tmp/pfx ANYA2_REPLAY=/tmp/anya2_replay ./gradlew :perception:test
+```
+
+`LiveMatchAnalysisTest` replays each match's pose samples through the camera queue. The
+camera warps are Python's, with 10% failing at random. It checks that committed warps never
+change and that `finish()` equals `runBatch` with the finished track.

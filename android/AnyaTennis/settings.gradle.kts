@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "AnyaTennis"
 include(":engine")
+include(":perception")
