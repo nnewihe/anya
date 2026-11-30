@@ -71,9 +71,14 @@ class MainActivity : ComponentActivity() {
         handleReplay(intent)
     }
 
-    /** DEBUG only: --es replay <file> --es corners x1,y1,...,x4,y4 [--ef speed 1]. */
+    /** DEBUG only: --es refinish <match id>, or --es replay <file> --es corners x1,y1,...,x4,y4 [--ef speed 1]. */
     private fun handleReplay(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
+        intent.getStringExtra("refinish")?.let { id ->
+            // Re-run Finish on a match: restores from its perception log (no pose) and cuts the reel again.
+            runCatching { com.build2launch.anyatennis.storage.MatchStore.load(id) }.getOrNull()?.let { model.finish(it) }
+            return
+        }
         val path = intent.getStringExtra("replay") ?: return
         val numbers = intent.getStringExtra("corners")?.split(",")?.mapNotNull { it.trim().toDoubleOrNull() }
         if (numbers == null || numbers.size != 8) { model.error = "replay needs --es corners x1,y1,...,x4,y4"; return }

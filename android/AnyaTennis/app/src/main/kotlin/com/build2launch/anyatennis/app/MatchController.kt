@@ -149,7 +149,10 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
                 return
             }
             val m = manifest
+            if (BuildConfig.DEBUG) Log.i(TAG, "reel segments: " + segments.joinToString { "(%.1f,%.1f)".format(it.first, it.second) })
+            val began = System.nanoTime()
             withContext(Dispatchers.IO) { ReelExporter.export(m, segments, MatchStore.file(MatchManifest.REEL_FILE, m.id)) }
+            Log.i(TAG, "reel cut in %.1f s".format((System.nanoTime() - began) / 1e9))
             update {
                 it.copy(
                     reel = MatchManifest.ReelSummary(MatchManifest.REEL_FILE, segments.size, segments.sumOf { s -> s.second - s.first },
