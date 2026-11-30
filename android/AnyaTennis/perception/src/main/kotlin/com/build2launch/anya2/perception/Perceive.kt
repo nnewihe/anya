@@ -104,9 +104,18 @@ class Perceiver(private val nearModel: PoseRunner, private val farModel: PoseRun
     private val farInput = BgrImage(farGeometry.inputWidth, farGeometry.inputHeight)
 
     /** `nearFrame`: the 960x540 frame. `farBandFrame`: the far band at native resolution (encoded size). */
-    fun perceive(nearFrame: BgrImage, farBandFrame: BgrImage): PerceivedSample {
-        val near = decodePeople(nearModel.run(letterbox(nearFrame, nearGeometry, out = nearInput)), nearGeometry)
-        val far = decodePeople(farModel.run(letterbox(farBandFrame, farGeometry, out = farInput)), farGeometry)
-        return PerceivedSample(PassRow.of(near), PassRow.of(far, band.height.toDouble(), farToAnalysis))
-    }
+    fun perceive(nearFrame: BgrImage, farBandFrame: BgrImage): PerceivedSample =
+        PerceivedSample(near(nearFrame), far(farBandFrame))
+
+    /**
+     * The two passes on their own. They share nothing (each has its model and
+     * input buffer), so the app runs them on two threads at once; one pass must
+     * not be run from two threads at once.
+     */
+    fun near(nearFrame: BgrImage): PassRow =
+        PassRow.of(decodePeople(nearModel.run(letterbox(nearFrame, nearGeometry, out = nearInput)), nearGeometry))
+
+    fun far(farBandFrame: BgrImage): PassRow =
+        PassRow.of(decodePeople(farModel.run(letterbox(farBandFrame, farGeometry, out = farInput)), farGeometry),
+            band.height.toDouble(), farToAnalysis)
 }

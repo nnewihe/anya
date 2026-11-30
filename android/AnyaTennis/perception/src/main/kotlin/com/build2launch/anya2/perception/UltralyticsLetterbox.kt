@@ -33,40 +33,87 @@ data class LetterboxGeometry(val sourceWidth: Int, val sourceHeight: Int, val im
 /** A region of a frame, in pixels. */
 data class Region(val x: Int, val y: Int, val width: Int, val height: Int)
 
-/** Letterbox a BGR frame (or a region of it) into a new BGR image of the geometry's input size. */
+/**
+ * Letterbox a BGR frame (or a region of it) into a new BGR image of the geometry's input size.
+ * Hot: it runs twice per pose sample. So the taps are computed once per size,
+ * and a source row's horizontal pass is kept for the next output row that
+ * reads it (downscaling 1.5x, each source row feeds one or two output rows),
+ * as OpenCV's own ring of rows does. Same arithmetic, same bytes.
+ */
 fun letterbox(source: BgrImage, geometry: LetterboxGeometry, region: Region = Region(0, 0, source.width, source.height),
               out: BgrImage = BgrImage(geometry.inputWidth, geometry.inputHeight)): BgrImage {
     java.util.Arrays.fill(out.pixels, 114.toByte())
-    val columns = columnTaps(region.width, geometry.resizedWidth)
-    val rows = rowTaps(region.height, geometry.resizedHeight)
-    val upper = IntArray(geometry.resizedWidth * 3)
-    val lower = IntArray(geometry.resizedWidth * 3)
+    val width = geometry.resizedWidth
+    val columns = PackedTaps.columns(region.width, width)
+    val rows = PackedTaps.rows(region.height, geometry.resizedHeight)
     val src = source.pixels
     val sourceStride = source.width * 3
+    val buffers = arrayOf(IntArray(width * 3), IntArray(width * 3))
+    val holds = intArrayOf(Int.MIN_VALUE, Int.MIN_VALUE)          // which source row each buffer holds
 
     /** The horizontal pass of one source row (clamped into the region). */
     fun horizontal(sourceRow: Int, into: IntArray) {
-        val line = (region.y + sourceRow.coerceIn(0, region.height - 1)) * sourceStride + region.x * 3
-        for (x in columns.indices) {
-            val tap = columns[x]
-            val next = minOf(tap.index + 1, region.width - 1)
-            for (channel in 0 until 3) {
-                into[x * 3 + channel] = (src[line + tap.index * 3 + channel].toInt() and 0xFF) * tap.weight0 +
-                    (src[line + next * 3 + channel].toInt() and 0xFF) * tap.weight1
-            }
+        val line = (region.y + sourceRow) * sourceStride + region.x * 3
+        val index = columns.index
+        val next = columns.next
+        val w0 = columns.weight0
+        val w1 = columns.weight1
+        var o = 0
+        for (x in 0 until width) {
+            val a = line + index[x] * 3
+            val b = line + next[x] * 3
+            val p = w0[x]
+            val q = w1[x]
+            into[o] = (src[a].toInt() and 0xFF) * p + (src[b].toInt() and 0xFF) * q
+            into[o + 1] = (src[a + 1].toInt() and 0xFF) * p + (src[b + 1].toInt() and 0xFF) * q
+            into[o + 2] = (src[a + 2].toInt() and 0xFF) * p + (src[b + 2].toInt() and 0xFF) * q
+            o += 3
         }
     }
+    fun slotOf(row: Int) = if (holds[0] == row) 0 else if (holds[1] == row) 1 else -1
+
+    val pixels = out.pixels
     val outStride = geometry.inputWidth * 3
-    for (y in rows.indices) {
-        val tap = rows[y]
-        horizontal(tap.index, upper)
-        horizontal(tap.index + 1, lower)
+    val last = region.height - 1
+    for (y in 0 until rows.size) {
+        val r0 = rows.index[y].coerceIn(0, last)
+        val r1 = (rows.index[y] + 1).coerceIn(0, last)
+        var s0 = slotOf(r0)
+        if (s0 < 0) { s0 = if (holds[0] == r1) 1 else 0; horizontal(r0, buffers[s0]); holds[s0] = r0 }
+        var s1 = slotOf(r1)
+        if (s1 < 0) { s1 = 1 - s0; horizontal(r1, buffers[s1]); holds[s1] = r1 }
+        val upper = buffers[s0]
+        val lower = buffers[s1]
+        val w0 = rows.weight0[y]
+        val w1 = rows.weight1[y]
         val row = (y + geometry.padTop) * outStride + geometry.padLeft * 3
-        for (i in 0 until geometry.resizedWidth * 3) {
-            out.pixels[row + i] = verticalBlend(upper[i], lower[i], tap.weight0, tap.weight1).toByte()
-        }
+        for (i in 0 until width * 3) pixels[row + i] = verticalBlend(upper[i], lower[i], w0, w1).toByte()
     }
     return out
+}
+
+/** Taps as flat arrays, cached by their size (a match uses two). */
+private class PackedTaps(val index: IntArray, val next: IntArray, val weight0: IntArray, val weight1: IntArray) {
+    val size get() = index.size
+
+    companion object {
+        private val cache = java.util.concurrent.ConcurrentHashMap<List<Int>, PackedTaps>()
+
+        /** `next` is the second column read: min(index + 1, last column). */
+        fun columns(source: Int, destination: Int) =
+            cache.getOrPut(listOf(0, source, destination)) { of(columnTaps(source, destination), source - 1) }
+
+        /** `next` is index + 1, clamped at use (rows clamp reads, not weights). */
+        fun rows(source: Int, destination: Int) =
+            cache.getOrPut(listOf(1, source, destination)) { of(rowTaps(source, destination), -1) }
+
+        private fun of(taps: List<ResizeTap>, clampNextTo: Int): PackedTaps = PackedTaps(
+            IntArray(taps.size) { taps[it].index },
+            IntArray(taps.size) { if (clampNextTo >= 0) minOf(taps[it].index + 1, clampNextTo) else taps[it].index + 1 },
+            IntArray(taps.size) { taps[it].weight0 },
+            IntArray(taps.size) { taps[it].weight1 },
+        )
+    }
 }
 
 // ---- cv2.resize(INTER_LINEAR) on 8-bit images, bit for bit
@@ -91,7 +138,7 @@ private fun fixedPointWeights(fraction: Float): Pair<Int, Int> =
     Pair(Math.rint(((1f - fraction) * 2048f).toDouble()).toInt(), Math.rint((fraction * 2048f).toDouble()).toInt())
 
 /** Columns: before the first pixel all weight goes on pixel 0, past the last all weight on the last. */
-internal fun columnTaps(source: Int, destination: Int): List<ResizeTap> {
+private fun columnTaps(source: Int, destination: Int): List<ResizeTap> {
     val scale = source.toDouble() / destination
     return (0 until destination).map { d ->
         var (index, fraction) = sourcePosition(d, scale)
@@ -107,7 +154,7 @@ internal fun columnTaps(source: Int, destination: Int): List<ResizeTap> {
  * only clamps which source rows it reads. The two weights can then sum to
  * 2047 or 2049, and that shows in the output.
  */
-internal fun rowTaps(source: Int, destination: Int): List<ResizeTap> {
+private fun rowTaps(source: Int, destination: Int): List<ResizeTap> {
     val scale = source.toDouble() / destination
     return (0 until destination).map { d ->
         val (index, fraction) = sourcePosition(d, scale)
@@ -118,8 +165,8 @@ internal fun rowTaps(source: Int, destination: Int): List<ResizeTap> {
 
 private fun clampInt16(x: Int): Int = x.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
 
-internal fun verticalBlend(upper: Int, lower: Int, weight0: Int, weight1: Int): Int {
-    fun highProduct(value: Int, weight: Int): Int = (clampInt16(value shr 4) * weight) shr 16
-    val sum = clampInt16(highProduct(upper, weight0) + highProduct(lower, weight1))
+@Suppress("NOTHING_TO_INLINE")
+internal inline fun verticalBlend(upper: Int, lower: Int, weight0: Int, weight1: Int): Int {
+    val sum = clampInt16(((clampInt16(upper shr 4) * weight0) shr 16) + ((clampInt16(lower shr 4) * weight1) shr 16))
     return ((sum + 2) shr 2).coerceIn(0, 255)
 }

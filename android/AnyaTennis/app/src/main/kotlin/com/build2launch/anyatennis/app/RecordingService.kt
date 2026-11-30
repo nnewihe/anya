@@ -21,7 +21,9 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.build2launch.anyatennis.BuildConfig
 import com.build2launch.anyatennis.R
+import com.build2launch.anyatennis.storage.MatchStore
 
 class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -31,7 +33,11 @@ class RecordingService : Service() {
             AnyaTennisApp.model.stopFromNotification()
             return START_NOT_STICKY
         }
-        val finishing = intent?.action == ACTION_FINISHING
+        // DEBUG only: re-run Finish on a match without bringing the app to the front:
+        // adb shell am start-foreground-service -n com.build2launch.anyatennis/.app.RecordingService
+        //   -a com.build2launch.anyatennis.REFINISH --es id <match id>
+        val refinish = BuildConfig.DEBUG && intent?.action == ACTION_REFINISH
+        val finishing = intent?.action == ACTION_FINISHING || refinish
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Recording", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
@@ -53,6 +59,10 @@ class RecordingService : Service() {
             val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
                        else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             startForeground(NOTIFICATION, notification, type)
+            if (refinish) {
+                val manifest = intent?.getStringExtra("id")?.let { runCatching { MatchStore.load(it) }.getOrNull() }
+                if (manifest != null) AnyaTennisApp.model.finish(manifest) else stopSelf()
+            }
             return START_NOT_STICKY
         }
         val microphone = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
@@ -68,6 +78,7 @@ class RecordingService : Service() {
         private const val NOTIFICATION = 1
         private const val ACTION_STOP = "com.build2launch.anyatennis.STOP"
         private const val ACTION_FINISHING = "com.build2launch.anyatennis.FINISHING"
+        private const val ACTION_REFINISH = "com.build2launch.anyatennis.REFINISH"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, RecordingService::class.java))

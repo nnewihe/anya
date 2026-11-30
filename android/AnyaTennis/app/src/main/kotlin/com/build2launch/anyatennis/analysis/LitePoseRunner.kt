@@ -31,6 +31,7 @@ class LitePoseRunner private constructor(
     val hardware: ComputeProfile.Hardware,
 ) : PoseRunner, Closeable {
     private val input: ByteBuffer = ByteBuffer.allocateDirect(width * height * 3 * 4).order(ByteOrder.nativeOrder())
+    private val staging = FloatArray(width * height * 3)
     private val outputs: Map<Int, FloatBuffer>
     private val maps: List<NhwcMap>
 
@@ -53,16 +54,19 @@ class LitePoseRunner private constructor(
     override fun run(input: BgrImage): List<RawPoseMap> {
         require(input.width == width && input.height == height) { "pose input ${input.width}x${input.height}, runner is ${width}x$height" }
         val t0 = System.nanoTime()
-        // BGR bytes -> RGB float /255, the Ultralytics preprocessing.
-        val floats = this.input.asFloatBuffer()
+        // BGR bytes -> RGB float /255, the Ultralytics preprocessing: through a
+        // float array and one bulk put (a put per value is several times slower).
         val p = input.pixels
+        val f = staging
         var i = 0
         while (i < p.size) {
-            floats.put((p[i + 2].toInt() and 0xFF) / 255f)
-            floats.put((p[i + 1].toInt() and 0xFF) / 255f)
-            floats.put((p[i].toInt() and 0xFF) / 255f)
+            f[i] = UNIT[p[i + 2].toInt() and 0xFF]
+            f[i + 1] = UNIT[p[i + 1].toInt() and 0xFF]
+            f[i + 2] = UNIT[p[i].toInt() and 0xFF]
             i += 3
         }
+        this.input.rewind()
+        this.input.asFloatBuffer().put(f)
         this.input.rewind()
         for (buffer in outputs.values) buffer.rewind()
         val t1 = System.nanoTime()
@@ -102,6 +106,8 @@ class LitePoseRunner private constructor(
 
     companion object {
         private const val TAG = "AnyaPose"
+        /** v / 255f for every byte value: the same floats the division gives. */
+        private val UNIT = FloatArray(256) { it / 255f }
 
         /** A runner for `width` x `height` inputs on this device's profile, falling back to the CPU if the GPU refuses. */
         fun create(context: Context, width: Int, height: Int, profile: ComputeProfile = ComputeProfile.current(context)): LitePoseRunner {
