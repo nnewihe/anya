@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.build2launch.anya2.engine.Point2
+import com.build2launch.anya2.perception.NoFeaturesInCalibrationFrame
 import com.build2launch.anyatennis.capture.CameraSession
 import com.build2launch.anyatennis.capture.FramePipeline
 import com.build2launch.anyatennis.capture.FileReplay
@@ -243,7 +244,12 @@ class AppModel(private val context: Context) {
 
     private fun fail(failure: Throwable) {
         Log.w(TAG, "failed", failure)
-        error = failure.message ?: failure.toString()
+        error = when (failure) {
+            // The camera tracker needs court texture to lock onto (a blank wall or a covered lens has none).
+            is NoFeaturesInCalibrationFrame ->
+                "The camera can't see enough of the court. Point it at the whole court, check the lens is clean, then start a new match."
+            else -> failure.message ?: failure.toString()
+        }
     }
 
     // ── debug: a whole match from a file, through the real recording path ──
