@@ -1,43 +1,68 @@
-// RootScreen.kt -- the screen AppModel says is up, plus the home screen: start a
-// new match, pick up an interrupted one, open a finished reel.
+// RootScreen.kt -- the screen AppModel says is up, and My matches
+// (MatchListView.swift's twin): start a new match, pick up an interrupted one,
+// open a finished reel.
 package com.build2launch.anyatennis.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.build2launch.anyatennis.app.AppModel
 import com.build2launch.anyatennis.storage.MatchManifest
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(Modifier.fillMaxSize(), color = Theme.background) {
         when (val screen = model.screen) {
+            AppModel.Screen.Home -> HomeScreen(model, requestPermissions)
             AppModel.Screen.List -> MatchListScreen(model, requestPermissions)
             AppModel.Screen.Calibrate -> CalibrateScreen(model)
             AppModel.Screen.Record -> RecordScreen(model)
@@ -46,78 +71,147 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
             is AppModel.Screen.Detail -> MatchDetailScreen(model, screen.id)
         }
     }
-    val screen = model.screen
-    BackHandler(enabled = screen == AppModel.Screen.Calibrate || screen is AppModel.Screen.Detail) { model.home() }
+    // Back goes where the screen's own back button goes.
+    when (model.screen) {
+        AppModel.Screen.List, AppModel.Screen.Calibrate -> BackHandler { model.showHome() }
+        is AppModel.Screen.Detail -> BackHandler { model.showMatches() }
+        else -> {}
+    }
     model.error?.let { message ->
         AlertDialog(
             onDismissRequest = { model.error = null },
             title = { Text("Anya") },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { model.error = null }) { Text("OK") } },
+            containerColor = Theme.cardRaised,
         )
     }
 }
 
-private val UNFINISHED = setOf(MatchManifest.State.calibrated, MatchManifest.State.paused, MatchManifest.State.recording,
-    MatchManifest.State.failed, MatchManifest.State.finishing)
+/** "Delete this match?", as on iOS. */
+@Composable
+fun DeleteMatchDialog(onDelete: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete this match?") },
+        text = { Text("The video is removed from this phone. Copies saved to the Gallery or YouTube stay.") },
+        confirmButton = { TextButton(onClick = { onDismiss(); onDelete() }) { Text("Delete the recording and reel", color = Theme.record) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        containerColor = Theme.cardRaised,
+    )
+}
+
+fun shortDate(manifest: MatchManifest, withTime: Boolean = false): String =
+    (if (withTime) DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+     else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        .withZone(ZoneId.systemDefault()).format(Instant.parse(manifest.createdAt))
 
 @Composable
 fun MatchListScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
+    LaunchedEffect(Unit) { model.refresh() }
     val unfinished = model.matches.filter { it.state in UNFINISHED }
     val finished = model.matches.filter { it.state == MatchManifest.State.finished }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text("Anya Tennis", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 24.dp))
-        }
-        item {
-            Button(onClick = { requestPermissions { model.newMatch() } }) {
-                Icon(Icons.Filled.VideoCall, contentDescription = null)
-                Text("  New match", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    var deleting by remember { mutableStateOf<MatchManifest?>(null) }
+
+    LazyVerticalGrid(
+        GridCells.Adaptive(250.dp),
+        Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.showHome() }
+                Text("My matches", style = Theme.display(30, FontWeight.Black))
+                Spacer(Modifier.weight(1f))
+                PrimaryButton("New match", { requestPermissions { model.newMatch() } }, icon = Icons.Filled.FiberManualRecord)
             }
-            Text("Put the phone on a tripod behind the baseline, high enough to see the whole court.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp))
         }
         if (unfinished.isNotEmpty()) {
-            item { Text("Interrupted", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
-            items(unfinished, key = { it.id }) { match ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(match.displayTitle, style = MaterialTheme.typography.titleMedium)
-                        Text(match.lastError ?: if (match.parts.isEmpty()) "Calibrated, not recorded yet."
-                            else "Recording stopped unexpectedly. What's recorded is safe.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (match.state == MatchManifest.State.paused || match.state == MatchManifest.State.calibrated) {
-                                OutlinedButton(onClick = { requestPermissions { model.resume(match) } }) {
-                                    Text(if (match.parts.isEmpty()) "Record" else "Resume recording")
-                                }
-                            }
-                            if (match.parts.isNotEmpty()) OutlinedButton(onClick = { model.finish(match) }) { Text("Finish") }
-                            OutlinedButton(onClick = { model.delete(match.id) }) { Text("Delete", color = Color(0xFFEF5350)) }
-                        }
-                    }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Interrupted") }
+            items(unfinished, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { match ->
+                InterruptedCard(match, model, requestPermissions) { deleting = match }
+            }
+        }
+        if (finished.isEmpty() && unfinished.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { EmptyState() }
+        } else if (finished.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(top = 10.dp)) { SectionLabel("Reels") } }
+            items(finished, key = { it.id }) { match ->
+                MatchCard(match, onOpen = { model.showDetail(match.id) }, onLongPress = { deleting = match })
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(16.dp)) }
+    }
+    deleting?.let { match -> DeleteMatchDialog(onDelete = { model.delete(match.id) }, onDismiss = { deleting = null }) }
+}
+
+@Composable
+private fun EmptyState() {
+    Column(Modifier.fillMaxWidth().card(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(84.dp).background(Theme.accent.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.VideoCall, null, tint = Theme.accent, modifier = Modifier.size(40.dp))
+        }
+        Text("No matches yet", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Put the phone on a tripod behind the baseline, high enough to see the whole court, and tap New match.",
+            color = Theme.secondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
+    }
+}
+
+/** A finished match: its court, title and reel. Long-press to delete (iOS: the context menu). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MatchCard(match: MatchManifest, onOpen: () -> Unit, onLongPress: () -> Unit) {
+    Column(
+        Modifier.clip(Theme.cardShape).background(Theme.card).border(1.dp, Theme.stroke, Theme.cardShape)
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress),
+    ) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            MatchThumbnail(match.id, Modifier.fillMaxWidth().height(130.dp))
+            match.reel?.let { reel ->
+                Row(Modifier.padding(10.dp).glass(CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(14.dp))
+                    Text(clock(reel.seconds), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        item { Text("Matches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
-        if (finished.isEmpty()) {
-            item { Text("No matches yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(match.displayTitle, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle(match), fontSize = 13.sp, color = Theme.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        items(finished, key = { it.id }) { match ->
-            Row(Modifier.fillMaxWidth().clickable { model.showDetail(match.id) }.padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(match.displayTitle, style = MaterialTheme.typography.titleMedium)
-                    match.reel?.let {
-                        Text("${it.points} points · reel ${clock(it.seconds)}", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Icon(Icons.Filled.ChevronRight, contentDescription = null)
+    }
+}
+
+private fun subtitle(match: MatchManifest): String {
+    val parts = ArrayList<String>()
+    parts += match.reel?.let { points(it.points) } ?: "No points found"
+    if (match.info.title.isNotEmpty()) parts += shortDate(match)
+    val players = match.info.players.filter { it.isNotEmpty() }
+    if (players.isNotEmpty()) parts += players.joinToString(" · ")
+    return parts.joinToString(" · ")
+}
+
+/** A match that stopped before its reel: resume, finish or delete it. */
+@Composable
+private fun InterruptedCard(match: MatchManifest, model: AppModel, requestPermissions: (() -> Unit) -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth().card(14.dp, Theme.warning.copy(alpha = 0.10f)),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        MatchThumbnail(match.id, Modifier.size(120.dp, 68.dp).clip(RoundedCornerShape(12.dp)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(match.displayTitle, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            Text(match.lastError ?: if (match.parts.isEmpty()) "Calibrated, not recorded yet."
+                else "Recording stopped unexpectedly. What's recorded is safe.",
+                fontSize = 13.sp, color = Theme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (match.state == MatchManifest.State.paused || match.state == MatchManifest.State.calibrated) {
+                PrimaryButton(if (match.parts.isEmpty()) "Record" else "Resume", { requestPermissions { model.resume(match) } }, tint = Theme.record)
             }
-            HorizontalDivider()
+            if (match.parts.isNotEmpty()) SecondaryButton("Finish", { model.finish(match) })
+            SecondaryButton(null, onDelete, icon = Icons.Filled.Delete, tint = Theme.record)
         }
     }
 }

@@ -3,7 +3,8 @@
 // and a recording outlive the activity being recreated or sent to the back.
 //
 // Screens, in the order a match goes through them:
-//   list        home: past matches, "New match", interrupted matches
+//   home        what Anya Tennis is; Start a match / My matches
+//   list        My matches: past matches, "New match", interrupted matches
 //   calibrate   camera preview; tap the four singles corners
 //   record      recording, with live analysis status; Stop
 //   paused      after the camera was taken or a writer failed: resume or finish
@@ -34,6 +35,7 @@ import java.io.File
 
 class AppModel(private val context: Context) {
     sealed class Screen {
+        data object Home : Screen()
         data object List : Screen()
         data object Calibrate : Screen()
         data object Record : Screen()
@@ -42,7 +44,7 @@ class AppModel(private val context: Context) {
         data class Detail(val id: String) : Screen()
     }
 
-    var screen by mutableStateOf<Screen>(Screen.List)
+    var screen by mutableStateOf<Screen>(Screen.Home)
         private set
     var matches by mutableStateOf<List<MatchManifest>>(emptyList())
         private set
@@ -200,14 +202,20 @@ class AppModel(private val context: Context) {
         screen = Screen.Detail(id)
     }
 
-    fun home() {
+    /** The home page: what the app is, and the way in. */
+    fun showHome() = leave(Screen.Home)
+
+    /** My matches. */
+    fun showMatches() = leave(Screen.List)
+
+    private fun leave(destination: Screen) {
         if (current?.isRecording != true) {
             current?.close()
             current = null
             closeCamera()
         }
         refresh()
-        screen = Screen.List
+        screen = destination
     }
 
     fun delete(id: String) {

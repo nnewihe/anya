@@ -11,12 +11,11 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import com.build2launch.anya2.engine.Point2
 import com.build2launch.anyatennis.BuildConfig
+import com.build2launch.anyatennis.screens.AppTheme
 import com.build2launch.anyatennis.screens.RootScreen
 import java.io.File
 
@@ -32,7 +31,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            AppTheme {
                 LaunchedEffect(Unit) {
                     snapshotFlow { model.current?.isRecording == true }.collect { recording ->
                         if (recording) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

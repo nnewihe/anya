@@ -10,6 +10,29 @@ import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.SportsBaseball
+import androidx.compose.material.icons.filled.SportsTennis
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -38,7 +58,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -95,78 +114,118 @@ fun MatchDetailScreen(model: AppModel, matchID: String) {
         }
     }
 
-    Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (reelFile != null) {
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                    factory = { viewContext ->
-                        VideoView(viewContext).apply {
-                            setMediaController(MediaController(viewContext).also { it.setAnchorView(this) })
-                            setVideoURI(Uri.fromFile(reelFile))
-                            setOnPreparedListener { seekTo(1) }
-                        }
-                    },
-                    onRelease = { it.stopPlayback() },
-                )
-                manifest.reel?.let {
-                    Text("${it.points} points · ${clock(it.seconds)} · ${it.nearServes + it.farServes} serves found",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp))
+    var savedInfo by remember(matchID) { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    Row(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.showMatches() }
+                Column {
+                    Text(manifest?.displayTitle ?: "Match", style = Theme.display(24, FontWeight.Black), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    if (manifest != null && manifest.info.title.isNotEmpty()) {
+                        Text(shortDate(manifest, withTime = true), fontSize = 13.sp, color = Theme.secondary)
+                    }
                 }
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No reel: no points were found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // 16:9, as large as fits beside the header and stats (SwiftUI's aspectRatio(.fit)).
+            Box(Modifier.weight(1f, fill = false).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+                .align(Alignment.CenterHorizontally).clip(Theme.cardShape).background(Theme.card)
+                .border(1.dp, Theme.stroke, Theme.cardShape), contentAlignment = Alignment.Center) {
+                if (reelFile != null) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { viewContext ->
+                            VideoView(viewContext).apply {
+                                setMediaController(MediaController(viewContext).also { it.setAnchorView(this) })
+                                setVideoURI(Uri.fromFile(reelFile))
+                                setOnPreparedListener { seekTo(1) }
+                            }
+                        },
+                        onRelease = { it.stopPlayback() },
+                    )
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.Movie, null, tint = Theme.tertiary, modifier = Modifier.size(34.dp))
+                        Text("No reel: no points were found.", color = Theme.secondary)
+                    }
+                }
+            }
+            manifest?.reel?.let { reel ->
+                Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                    StatChip("${reel.points}", if (reel.points == 1) "point" else "points", Icons.Filled.SportsTennis)
+                    StatChip(clock(reel.seconds), "reel", Icons.Filled.Movie)
+                    StatChip("${reel.nearServes + reel.farServes}", "serves found", Icons.Filled.SportsBaseball)
                 }
             }
         }
-        Column(Modifier.width(380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(onClick = { model.home() }) { Text("‹ Matches") }
-            MatchInfoForm(info) { info = it }
-            OutlinedButton(onClick = { controller?.updateInfo(info) }) { Text("Save info") }
-            HorizontalDivider()
-            OutlinedButton(enabled = reelFile != null && busy.isEmpty(), onClick = {
-                run("Saving the reel…") {
-                    withContext(Dispatchers.IO) { GallerySaver.save(context, listOf(reelFile!!), listOf("${safeName(manifest)} reel.mp4")) }
-                    controller?.update { it.copy(savedReelToGallery = true) }
-                }
-            }) { Text(if (manifest?.savedReelToGallery == true) "Reel saved to the Gallery" else "Save reel to the Gallery") }
-            OutlinedButton(enabled = manifest != null && busy.isEmpty(), onClick = {
-                run("Saving the full recording…") {
-                    val m = manifest ?: return@run
-                    withContext(Dispatchers.IO) {
-                        GallerySaver.save(context, m.parts.map { MatchStore.file(it.file, matchID) },
-                            m.parts.mapIndexed { i, _ -> "${safeName(m)} part ${i + 1}.mp4" })
-                    }
-                    controller?.update { it.copy(savedRawToGallery = true) }
-                }
-            }) { Text(if (manifest?.savedRawToGallery == true) "Recording saved to the Gallery" else "Save full recording to the Gallery") }
-            if (reelFile != null) {
-                OutlinedButton(onClick = {
-                    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", reelFile)
-                    val send = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    context.startActivity(Intent.createChooser(send, "Share the reel"))
-                }) { Text("Share the reel") }
+        Column(Modifier.width(360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.card(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionLabel("Match info")
+                MatchInfoForm(info) { info = it; savedInfo = false }
+                SecondaryButton(if (savedInfo) "Saved" else "Save info", { controller?.updateInfo(info); savedInfo = true },
+                    icon = if (savedInfo) Icons.Filled.Check else Icons.Filled.Save)
             }
-            if (YouTubeUploader.isConfigured) {
-                YouTubeSection(manifest, privacy, { privacy = it }, busy.isEmpty(), scope, onUpload = {
-                    run("Starting the upload…") {
-                        try {
-                            startUpload(YouTubeUploader.accessToken(context))
-                        } catch (needs: YouTubeUploader.NeedsConsent) {
-                            needs.result.pendingIntent?.let { consent.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
+            Column(Modifier.card(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("Keep and share")
+                val reelSaved = manifest?.savedReelToGallery == true
+                ActionRow(if (reelSaved) "Reel saved to the Gallery" else "Save reel to the Gallery",
+                    if (reelSaved) Icons.Filled.CheckCircle else Icons.Filled.PhotoLibrary, enabled = reelFile != null && busy.isEmpty(), onClick = {
+                    run("Saving the reel…") {
+                        withContext(Dispatchers.IO) { GallerySaver.save(context, listOf(reelFile!!), listOf("${safeName(manifest)} reel.mp4")) }
+                        controller?.update { it.copy(savedReelToGallery = true) }
+                    }
+                })
+                val rawSaved = manifest?.savedRawToGallery == true
+                ActionRow(if (rawSaved) "Recording saved to the Gallery" else "Save full recording to the Gallery",
+                    if (rawSaved) Icons.Filled.CheckCircle else Icons.Outlined.VideoLibrary, enabled = manifest != null && busy.isEmpty(), onClick = {
+                    run("Saving the full recording…") {
+                        val m = manifest ?: return@run
+                        withContext(Dispatchers.IO) {
+                            GallerySaver.save(context, m.parts.map { MatchStore.file(it.file, matchID) },
+                                m.parts.mapIndexed { i, _ -> "${safeName(m)} part ${i + 1}.mp4" })
                         }
+                        controller?.update { it.copy(savedRawToGallery = true) }
                     }
-                }, onResume = { YouTubeUploader.send(context, matchID) }, onSignOut = { YouTubeUploader.signOut(context) })
-            } else {
-                Text("YouTube upload: not set up in this build", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                })
+                if (reelFile != null) {
+                    ActionRow("Share the reel", Icons.Filled.Share, onClick = {
+                        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", reelFile)
+                        val send = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(Intent.createChooser(send, "Share the reel"))
+                    })
+                }
+                if (YouTubeUploader.isConfigured) {
+                    YouTubeSection(manifest, privacy, { privacy = it }, busy.isEmpty(), scope, onUpload = {
+                        run("Starting the upload…") {
+                            try {
+                                startUpload(YouTubeUploader.accessToken(context))
+                            } catch (needs: YouTubeUploader.NeedsConsent) {
+                                needs.result.pendingIntent?.let { consent.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
+                            }
+                        }
+                    }, onResume = { YouTubeUploader.send(context, matchID) }, onSignOut = { YouTubeUploader.signOut(context) })
+                } else {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.SmartDisplay, null, tint = Theme.secondary, modifier = Modifier.size(16.dp))
+                        Text("YouTube upload: not set up in this build", fontSize = 13.sp, color = Theme.secondary)
+                    }
+                }
+                if (busy.isNotEmpty()) {
+                    Text(busy, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Theme.accent)
+                }
+                manifest?.lastError?.let { Text(it, fontSize = 13.sp, color = Theme.warning) }
             }
-            OutlinedButton(onClick = { model.delete(matchID); model.home() }) { Text("Delete match", color = Color(0xFFEF5350)) }
-            if (busy.isNotEmpty()) { Text(busy); LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            manifest?.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFA726)) }
+            ActionRow("Delete match", Icons.Filled.Delete, tint = Theme.record, onClick = { confirmDelete = true })
         }
+    }
+    if (confirmDelete) {
+        DeleteMatchDialog(onDelete = { model.delete(matchID); model.showMatches() }, onDismiss = { confirmDelete = false })
     }
 }
 
@@ -176,22 +235,22 @@ private fun YouTubeSection(manifest: MatchManifest?, privacy: String, setPrivacy
     val context = LocalContext.current
     val videoID = manifest?.upload?.videoID
     when {
-        videoID != null -> OutlinedButton(onClick = {
+        videoID != null -> ActionRow("On YouTube", Icons.Filled.SmartDisplay, onClick = {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://youtu.be/$videoID")))
-        }) { Text("On YouTube") }
-        manifest?.upload?.sessionURL != null -> OutlinedButton(onClick = onResume) { Text("Uploading to YouTube… (tap to resume)") }
+        })
+        manifest?.upload?.sessionURL != null -> ActionRow("Uploading to YouTube… (tap to resume)", Icons.Filled.Refresh, onClick = onResume)
         else -> {
             val options = listOf("private" to "Private", "unlisted" to "Unlisted", "public" to "Public")
-            SingleChoiceSegmentedButtonRow {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 options.forEachIndexed { i, (value, label) ->
                     SegmentedButton(selected = privacy == value, onClick = { setPrivacy(value) },
                         shape = SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) }
                 }
             }
-            OutlinedButton(enabled = idle && manifest?.reel != null, onClick = onUpload) { Text("Upload the reel to YouTube") }
+            ActionRow("Upload the reel to YouTube", Icons.Filled.SmartDisplay, enabled = idle && manifest?.reel != null, onClick = onUpload)
         }
     }
-    TextButton(onClick = { scope.launch { onSignOut() } }) { Text("Disconnect Google account") }
+    TextButton(onClick = { scope.launch { onSignOut() } }) { Text("Disconnect Google account", fontSize = 13.sp) }
 }
 
 private fun safeName(manifest: MatchManifest?): String =
