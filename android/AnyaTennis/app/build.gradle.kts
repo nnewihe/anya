@@ -9,11 +9,14 @@ plugins {
     kotlin("plugin.serialization")
 }
 
-// Release signing: an upload key kept OUTSIDE git, named in keystore.properties
-// (gitignored). See PLAY_STORE.md. Without the file, release builds are unsigned.
+// Release signing: an upload key kept OUTSIDE git. Its passwords are read from
+// ~/.anya/keystore.properties, one file shared by every checkout and worktree
+// (a keystore.properties in this project, gitignored, overrides it). See
+// PLAY_STORE.md. Without either file, release builds are unsigned.
 val keystoreProperties = Properties().apply {
-    val file = rootProject.file("keystore.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
+    val file = listOf(rootProject.file("keystore.properties"),
+        File(System.getProperty("user.home"), ".anya/keystore.properties")).firstOrNull { it.exists() }
+    file?.inputStream()?.use { load(it) }
 }
 
 android {

@@ -23,24 +23,24 @@ Play requires new apps and updates to target **Android 16 (API 36)** since 31 Au
 
 Play App Signing is on (it is mandatory for AABs). Google holds the **app-signing key** that users' installs are signed with. We hold only the **upload key**, which proves an upload came from us; if it is lost, Google can reset it, so losing it is an inconvenience, not the end of the app.
 
-Generate the upload key once, outside the repository:
+Generate the upload key once, outside the repository. macOS has no Java on the PATH, so use Android Studio's `keytool`:
 
 ```bash
-keytool -genkeypair -v -keystore ~/keys/anya-upload.jks -alias anya-upload -keyalg RSA -keysize 4096 -validity 10000
+"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -genkeypair -v -keystore ~/anya-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
 ```
 
 Keep `anya-upload.jks` and its password in the password manager as well as on disk. Never commit it; `.gitignore` already excludes `*.jks`, `*.keystore` and `keystore.properties`.
 
-Point the build at it with `android/AnyaTennis/keystore.properties` (gitignored):
+Point the build at it with `~/.anya/keystore.properties`, outside every checkout, so the main repository and every worktree sign the same way:
 
 ```properties
-storeFile=/Users/tennis/keys/anya-upload.jks
+storeFile=/Users/tennis/anya-upload.jks
 storePassword=...
-keyAlias=anya-upload
+keyAlias=upload
 keyPassword=...
 ```
 
-`app/build.gradle.kts` reads that file into a `release` signing config when it exists, so CI and other machines without it still build debug.
+`app/build.gradle.kts` reads that file (or an `android/AnyaTennis/keystore.properties`, gitignored, which overrides it) into the `upload` signing config. Without either file, release builds come out unsigned and debug builds are unaffected.
 
 On the first upload Play asks how to handle signing: choose **Use Google-generated key**. Afterwards, Play Console → Test and release → App integrity → **App signing** shows the SHA-1 and SHA-256 of both keys. The YouTube step below needs both SHA-1s.
 
@@ -169,15 +169,20 @@ Google defines "collected" as data transmitted off the device by the app, and da
 
 ### Foreground service declaration
 
-The app targets Android 14+, so each foreground service type it uses must be declared in App content [5]. The recording service uses `foregroundServiceType="camera|microphone"` with the `FOREGROUND_SERVICE_CAMERA` and `FOREGROUND_SERVICE_MICROPHONE` permissions, so recording continues with the screen off for the length of a match.
+The app targets Android 14+, so each foreground service type it uses must be declared in App content [5]. One service, `RecordingService`, runs in two phases:
 
-- Types: **Camera** and **Microphone**.
-- Use case for both: user-initiated recording of a video with sound that continues while the screen is off or the app is in the background.
+- **Recording:** `camera|microphone` (`FOREGROUND_SERVICE_CAMERA`, `FOREGROUND_SERVICE_MICROPHONE`). Recording continues with the screen off for the length of a match.
+- **Finishing:** after Stop, `mediaProcessing` on Android 15+ (`FOREGROUND_SERVICE_MEDIA_PROCESSING`), `dataSync` on older versions (`FOREGROUND_SERVICE_DATA_SYNC`). It finishes analysing the recording and cuts the highlight reel, which can take minutes after a long match. Without it Android freezes the app as soon as the user switches away, and the reel never finishes (seen on a Pixel 9 Pro).
+
+Declare all four types.
+
+- Camera and Microphone use case: user-initiated recording of a video with sound that continues while the screen is off or the app is in the background.
+- Media processing / Data sync use case: on-device processing of the user's own recording into a highlight video, started by the user tapping Stop, with an ongoing "Making the reel" notification. Nothing is uploaded.
 - Description:
 
-  > The user starts recording a tennis match from a phone on a tripod. Matches last an hour or more, so the recording runs as a foreground service with an ongoing "Recording" notification and continues when the screen turns off. It stops when the user taps Stop, in the app or in the notification. The camera and microphone are never used except while the user is calibrating or recording.
+  > The user starts recording a tennis match from a phone on a tripod. Matches last an hour or more, so the recording runs as a foreground service with an ongoing "Recording" notification and continues when the screen turns off. When the user taps Stop (in the app or the notification), the camera and microphone are released and the same service switches to processing the recording on the phone into a highlight reel, with a "Making the reel" notification; it ends when the reel is saved. The camera and microphone are never used except while the user is calibrating or recording.
 
-- **Demo video** (required; an unlisted YouTube link): about 30 seconds showing the user tapping New match, tapping four corners, starting the recording, the ongoing notification appearing, the screen turning off and back on with recording still running, then tapping Stop. Google rejects videos that do not show the user starting the capture [5].
+- **Demo video** (required; an unlisted YouTube link): about 30 seconds showing the user tapping New match, tapping four corners, starting the recording, the ongoing notification appearing, the screen turning off and back on with recording still running, then tapping Stop and the "Making the reel" notification until the reel is ready. Google rejects videos that do not show the user starting the capture [5].
 
 ### Other declarations
 

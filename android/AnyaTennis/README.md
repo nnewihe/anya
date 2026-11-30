@@ -80,4 +80,4 @@ Port of `ios/AnyaTennis/AnyaTennis`: `app/` (AppModel, MatchController, Recordin
 - Debug replay through the real recording path: copy a clip into the app's files (`adb shell run-as com.build2launch.anyatennis cp /data/local/tmp/x.mp4 files/x.mp4`), then `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es replay /data/data/com.build2launch.anyatennis/files/x.mp4 --es corners x1,y1,...,x4,y4 --ef speed 0`.
 - The arm64 emulator on Apple silicon kills XNNPACK with SIGILL, so on the emulator pose runs on the plain CPU kernels (slow). Real phones use the GPU delegate, else XNNPACK.
 - Reel cuts start on the key frame at or before each point (up to 1 s early): MediaMuxer has no edit lists.
-- Release: `./gradlew :app:bundleRelease`, signed from `keystore.properties` (see PLAY_STORE.md).
+- Release: `./gradlew :app:bundleRelease`, signed from `~/.anya/keystore.properties` (see PLAY_STORE.md).

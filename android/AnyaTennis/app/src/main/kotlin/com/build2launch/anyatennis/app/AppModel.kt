@@ -164,8 +164,12 @@ class AppModel(private val context: Context) {
     fun stop() = scope.launch {
         val current = current ?: return@launch
         screen = Screen.Finish
-        current.stop()
-        RecordingService.stop(context)
+        RecordingService.finishing(context)
+        try {
+            current.stop()
+        } finally {
+            RecordingService.stop(context)
+        }
         closeCamera()
         refresh()
     }
@@ -178,8 +182,13 @@ class AppModel(private val context: Context) {
         if (current?.manifest?.id != manifest.id) show(MatchController(manifest, context))
         closeCamera()
         screen = Screen.Finish
-        current?.update { it.copy(state = MatchManifest.State.finishing) }
-        current?.finish()
+        RecordingService.finishing(context)
+        try {
+            current?.update { it.copy(state = MatchManifest.State.finishing) }
+            current?.finish()
+        } finally {
+            RecordingService.stop(context)
+        }
         refresh()
     }
 
@@ -236,6 +245,7 @@ class AppModel(private val context: Context) {
         try {
             val format = withContext(Dispatchers.IO) { FileReplay.format(file) }
             closeCamera()
+            RecordingService.finishing(context)   // keep the process running if the app leaves the screen
             val made = withContext(Dispatchers.IO) { FramePipeline(format.width, format.height, flip = false) }
             pipeline = made
             Log.i(TAG, "[replay] ${file.name} ${format.width}x${format.height} @ ${format.fps} at ${speed}x")
@@ -254,7 +264,8 @@ class AppModel(private val context: Context) {
             Log.i(TAG, "[replay] file done; stopping")
             val controller = current ?: return@launch
             screen = Screen.Finish
-            controller.stop()
+            RecordingService.finishing(context)
+            try { controller.stop() } finally { RecordingService.stop(context) }
             closeCamera()
             refresh()
             val m = controller.manifest
