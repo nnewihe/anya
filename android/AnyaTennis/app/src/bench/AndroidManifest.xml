@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bench build only: a pose-path timing run, non-debuggable so ART compiles
+     the Kotlin loops as a release build would. adb shell am start -n
+     com.build2launch.anyatennis.bench/com.build2launch.anyatennis.BenchActivity -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.build2launch.anyatennis.BenchActivity" android:exported="true" />
+    </application>
+</manifest>

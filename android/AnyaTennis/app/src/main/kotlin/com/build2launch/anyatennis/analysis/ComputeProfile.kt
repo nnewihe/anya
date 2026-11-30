@@ -15,14 +15,16 @@ import org.tensorflow.lite.gpu.CompatibilityList
 import org.tensorflow.lite.gpu.GpuDelegate
 import org.tensorflow.lite.gpu.GpuDelegateFactory
 
-class ComputeProfile(val hardware: Hardware, val reason: String, val cpuThreads: Int = 4, val xnnpack: Boolean = true) {
+class ComputeProfile(val hardware: Hardware, val reason: String, val cpuThreads: Int = 4, val xnnpack: Boolean = true,
+                     val sustainedSpeed: Boolean = true) {
     enum class Hardware { CPU, GPU }
 
     private var bestOptions: GpuDelegate.Options? = null
 
     fun gpuOptions(): GpuDelegate.Options = (bestOptions ?: GpuDelegate.Options()).apply {
         setPrecisionLossAllowed(true)
-        setInferencePreference(GpuDelegateFactory.Options.INFERENCE_PREFERENCE_SUSTAINED_SPEED)
+        setInferencePreference(if (sustainedSpeed) GpuDelegateFactory.Options.INFERENCE_PREFERENCE_SUSTAINED_SPEED
+                               else GpuDelegateFactory.Options.INFERENCE_PREFERENCE_FAST_SINGLE_ANSWER)
     }
 
     override fun toString() = "pose on $hardware ($reason)"

@@ -39,6 +39,7 @@ import com.build2launch.anya2.perception.PerceivedSample
 import com.build2launch.anya2.perception.Perceiver
 import com.build2launch.anya2.perception.PerceptionLog
 import com.build2launch.anya2.perception.grayscale
+import com.build2launch.anyatennis.BuildConfig
 import com.build2launch.anyatennis.storage.CalibrationFrame
 import com.build2launch.anyatennis.storage.MatchManifest
 import com.build2launch.anyatennis.storage.MatchStore
@@ -184,8 +185,9 @@ class AnalysisScheduler private constructor(
         val folder = MatchStore.folder(matchID)
         ProxySegmentReader(File(folder, segment.nearFile), poseFPS).use { near ->
             ProxySegmentReader(File(folder, segment.farFile), poseFPS).use { far ->
-                var nearFrame = near.next()
-                var farFrame = far.next()
+                val clock = StageClock()
+                var nearFrame = clock.time(0) { near.next() }
+                var farFrame = clock.time(0) { far.next() }
                 var nearPeople = status.nearPlayers
                 var farPeople = status.farPlayers
                 for (i in 0 until segment.count) {
@@ -193,19 +195,22 @@ class AnalysisScheduler private constructor(
                     // Frames are matched to samples by timestamp, so a frame the
                     // encoder dropped leaves one sample empty instead of shifting
                     // every later one.
-                    while (nearFrame != null && nearFrame.first < i) nearFrame = near.next()
-                    while (farFrame != null && farFrame.first < i) farFrame = far.next()
+                    while (nearFrame != null && nearFrame.first < i) nearFrame = clock.time(0) { near.next() }
+                    while (farFrame != null && farFrame.first < i) farFrame = clock.time(0) { far.next() }
                     if (sourceFrame < analysis.expectedSourceFrame) continue   // already in the log
                     val n = nearFrame?.takeIf { it.first == i }?.second
                     val f = farFrame?.takeIf { it.first == i }?.second
-                    val perceived = if (n != null && f != null) perceiver.perceive(n, f) else empty
-                    val cameraFrame = if (n != null && analysis.camera.isSampleFrame(sourceFrame)) grayscale(n) else null
-                    val camera = analysis.add(perceived, sourceFrame, cameraFrame)
-                    log.append(listOf(LoggedSample(sourceFrame, camera, perceived)), sync = false)
+                    val perceived = clock.time(1) { if (n != null && f != null) perceiver.perceive(n, f) else empty }
+                    val camera = clock.time(2) {
+                        val cameraFrame = if (n != null && analysis.camera.isSampleFrame(sourceFrame)) grayscale(n) else null
+                        analysis.add(perceived, sourceFrame, cameraFrame)
+                    }
+                    clock.time(3) { log.append(listOf(LoggedSample(sourceFrame, camera, perceived)), sync = false) }
                     nearPeople = perceived.near.people
                     farPeople = perceived.far.people
                 }
                 status = status.copy(nearPlayers = nearPeople, farPlayers = farPeople)
+                if (BuildConfig.DEBUG) Log.i(TAG, "segment ${segment.index}: ${clock.report(segment.count)}")
             }
         }
         // A segment cut short (kill mid-write) leaves its tail samples empty.
@@ -243,6 +248,19 @@ class AnalysisScheduler private constructor(
             log.close()
             runners.forEach { it.close() }
         }.invokeOnCompletion { dispatcher.close() }
+    }
+
+    /** Debug timing of one segment's stages: decode, pose, camera + anya2, log. */
+    private class StageClock {
+        private val nanos = LongArray(4)
+        inline fun <T> time(stage: Int, block: () -> T): T {
+            val start = System.nanoTime()
+            try { return block() } finally { nanos[stage] += System.nanoTime() - start }
+        }
+        fun report(samples: Int): String {
+            val names = listOf("decode", "pose", "camera+anya2", "log")
+            return names.indices.joinToString { "${names[it]} %.0f ms".format(nanos[it] / 1e6 / samples) } + " per sample"
+        }
     }
 
     companion object {

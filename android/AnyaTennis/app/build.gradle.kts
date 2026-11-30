@@ -57,6 +57,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystoreProperties.isNotEmpty()) signingConfig = signingConfigs.getByName("upload")
         }
+        // Release code, debug key, its own package: for timing on a device (src/bench).
+        create("bench") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     externalNativeBuild {

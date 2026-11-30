@@ -12,6 +12,7 @@ import android.util.Log
 import com.build2launch.anya2.perception.BgrImage
 import com.build2launch.anya2.perception.PoseRunner
 import com.build2launch.anya2.perception.RawPoseMap
+import com.build2launch.anyatennis.BuildConfig
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.GpuDelegate
 import java.io.Closeable
@@ -51,6 +52,7 @@ class LitePoseRunner private constructor(
 
     override fun run(input: BgrImage): List<RawPoseMap> {
         require(input.width == width && input.height == height) { "pose input ${input.width}x${input.height}, runner is ${width}x$height" }
+        val t0 = System.nanoTime()
         // BGR bytes -> RGB float /255, the Ultralytics preprocessing.
         val floats = this.input.asFloatBuffer()
         val p = input.pixels
@@ -63,9 +65,26 @@ class LitePoseRunner private constructor(
         }
         this.input.rewind()
         for (buffer in outputs.values) buffer.rewind()
+        val t1 = System.nanoTime()
         interpreter.runForMultipleInputsOutputs(arrayOf(this.input), outputs)
+        val t2 = System.nanoTime()
+        lastConvertNanos = t1 - t0; lastInferNanos = t2 - t1
+        if (BuildConfig.DEBUG) {
+            convertNanos += t1 - t0; inferNanos += t2 - t1
+            if (++runs % 60 == 0) {
+                Log.i(TAG, "${width}x$height: convert %.1f ms, interpreter %.1f ms".format(convertNanos / 6e7, inferNanos / 6e7))
+                convertNanos = 0; inferNanos = 0
+            }
+        }
         return maps
     }
+
+    /** The last run's input conversion and interpreter times (for the bench). */
+    var lastConvertNanos = 0L; private set
+    var lastInferNanos = 0L; private set
+    private var runs = 0
+    private var convertNanos = 0L
+    private var inferNanos = 0L
 
     override fun close() {
         interpreter.close()
