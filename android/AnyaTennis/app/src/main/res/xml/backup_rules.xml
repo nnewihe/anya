@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recordings run ~15 GB an hour: keep them out of backups (the Gallery is the keeper). -->
+<full-backup-content>
+    <exclude domain="file" path="Matches/" />
+</full-backup-content>

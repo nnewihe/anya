@@ -35,3 +35,7 @@ serviceAccount*.json
 # someone show our consent screen to our own users.
 # See desktop/oauth_client.example.py.
 desktop/oauth_client.py
+
+# Android pose model, built by ios/AnyaTennis/tools/export_pose_tflite.py.
+# Model binaries are not committed.
+android/AnyaTennis/perception/src/main/assets/*.tflite

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bench build only: a pose-path timing run, non-debuggable so ART compiles
+     the Kotlin loops as a release build would. adb shell am start-foreground-service
+     -n com.build2launch.anyatennis.bench/com.build2launch.anyatennis.BenchService -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service android:name="com.build2launch.anyatennis.BenchService" android:exported="true"
+            android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>
