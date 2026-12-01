@@ -177,17 +177,30 @@ class FramePipeline(val sourceWidth: Int, val sourceHeight: Int, flip: Boolean) 
         return out
     }
 
+    /**
+     * Run `block` on the frame thread and wait for it. After close() it does
+     * nothing: the thread is gone, and a post to it would never run, leaving
+     * the caller waiting forever (Cancel on the calibrate screen froze the app
+     * this way: the camera closed first, then the preview let go of it).
+     */
     private fun onThread(block: () -> Unit) {
+        if (closed) return
         if (Thread.currentThread() === thread) { block(); return }
         val done = CountDownLatch(1)
         var failure: Throwable? = null
-        handler.post { try { block() } catch (error: Throwable) { failure = error } finally { done.countDown() } }
+        val posted = handler.post {
+            try { if (!closed) block() } catch (error: Throwable) { failure = error } finally { done.countDown() }
+        }
+        if (!posted) return
         done.await()
         failure?.let { throw it }
     }
 
+    @Volatile private var closed = false
+
     override fun close() {
         onThread {
+            closed = true
             sink?.detach(gl); sink = null
             preview?.let { gl.release(it) }; preview = null
             surfaceTexture.setOnFrameAvailableListener(null)
