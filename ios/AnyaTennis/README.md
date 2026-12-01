@@ -146,7 +146,7 @@ The court is tapped after Stop, so the far pass, the camera track and stages 5â€
 
 In sequence that's about 17 s per minute recorded; with the three threads overlapping, about 7 ms per sample, roughly 6â€“7 minutes per hour of match on the M4. A phone is slower; measure on one with `anya2-bench deferred MATCH_DIR PoseModel.mlpackage` before promising a number.
 
-**Neural Engine on macOS 27.2.1.** Every Neural Engine configuration of the pose model crashes inside Core ML (`BnnsCpuInferenceOperation`, SIGTRAP), on main as well as on this branch; CPU and GPU run. The timings above are GPU for that reason (set `ANYA_COMPUTE=gpu`). Whether iOS 27 has the same fault is untested; the app uses the Neural Engine on A12+.
+**Neural Engine on macOS 27.2.1.** The timings above are GPU because the pose model up to build 0.1.0 (3) crashed on the Neural Engine there. See "Neural Engine crash on OS 27" for the cause and the fix, which ships in build 0.1.0 (4).
 
 **Resuming.** `finish.log` has the same format as `perception.log`: each entry carries the far people and the warp, with near empty. `DeferredLog.readEach` merges the two logs by source frame, so after a kill the analysis is rebuilt in seconds and the loop carries on. `testDeferredFarEqualsJoined` checks that this, under random chunking and a torn write, equals the joined run (corpus needed: `ANYA2_REPLAY`).
 
