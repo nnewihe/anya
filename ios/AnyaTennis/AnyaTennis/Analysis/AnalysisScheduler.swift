@@ -1,19 +1,20 @@
 // AnalysisScheduler.swift
 //
-// Runs anya2 on the match while it is being recorded, a segment at a time:
+// The part of analysis that runs while recording: the NEAR pose pass, a
+// segment at a time:
 //
-//   proxy segment (2 s) -> decode -> pose on near + far (Perceiver)
-//     -> camera track on every 3rd sample -> LiveMatchAnalysis
-//     -> perception.log (so a restart resumes here)
+//   proxy segment (2 s) -> decode -> near pose (NearPass) -> perception.log
 //
-// It runs behind the camera by however long a segment takes to analyse, and
-// catches up when it can. Recording always wins: when the phone gets hot
-// (thermal state serious or worse) analysis pauses between segments and the
-// backlog drains after Stop.
+// It needs no court, so it runs from the first frame; everything that needs
+// the court (the far pass, the camera track, stages 5-8) runs after Stop in
+// CourtFinisher, once the corners are tapped. It runs behind the camera by
+// however long a segment takes, and catches up when it can. Recording always
+// wins: when the phone gets hot (thermal state serious or worse) it pauses
+// between segments and the backlog drains after Stop.
 //
-// Invariant: every sample handed to LiveMatchAnalysis is in the log, in
-// order, with no holes -- each one is logged right after it is added. So a
-// restore (replaying the log) is exactly where the live run had got to.
+// Invariant: perception.log holds one entry per pose sample, in order, with
+// no holes (gaps between parts are logged as nobody seen), so after a kill it
+// resumes where it got to, and the finisher can walk it sample by sample.
 import Anya2Engine
 import Anya2Perception
 import AVFoundation
@@ -25,15 +26,15 @@ actor AnalysisScheduler {
         var secondsAnalysed = 0.0
         var segmentsWaiting = 0
         var nearPlayers = 0
-        var farPlayers = 0
         var pausedForHeat = false
     }
 
     let matchID: String
-    private let analysis: LiveMatchAnalysis
-    private let perceiver: Perceiver
+    private let nearPass: NearPass
     private let log: PerceptionLog
     private let sourceFPS: Double
+    private let poseStride: Int
+    private var nextSourceFrame = 0                      // the next pose sample the log needs
     private var queue: [MatchManifest.Segment] = []      // sorted by index, no repeats
     private var queuedIndices = Set<Int>()
     private var running = false
@@ -41,8 +42,8 @@ actor AnalysisScheduler {
     private var status = Status()
     private var onStatus: (@Sendable (Status) -> Void)?
 
-    /// Restore from the perception log (cheap: no pose is re-run) or start
-    /// fresh. Off the main thread: a long match's log takes seconds to replay.
+    /// Resume from the perception log or start fresh. Off the main thread: a
+    /// long match's log takes a moment to read.
     static func open(manifest: MatchManifest) async throws -> AnalysisScheduler {
         try await Task.detached(priority: .userInitiated) { try AnalysisScheduler(manifest: manifest) }.value
     }
@@ -50,34 +51,16 @@ actor AnalysisScheduler {
     private init(manifest: MatchManifest) throws {
         matchID = manifest.id
         sourceFPS = manifest.sourceFPS
-        let corners = manifest.courtCorners.map { (x: $0.x, y: $0.y) }
-        let calibration = try CalibrationFrame.load(matchID: manifest.id)
-        let reference = try calibration.withGray { try CameraReference(calibrationFrame: $0, courtCorners: corners) }
-        let analysis = LiveMatchAnalysis(reference: reference, referenceHomography: Homography(courtCorners: corners),
-                                         sourceFPS: manifest.sourceFPS, walkingModel: try WalkingModel.bundled())
-        self.analysis = analysis
-        let band = FarBand(x1: manifest.band.x1, y1: manifest.band.y1, x2: manifest.band.x2, y2: manifest.band.y2,
-                           scaleX: Double(manifest.sourceWidth) / Double(Court.ANALYSIS_WIDTH),
-                           scaleY: Double(manifest.sourceHeight) / Double(Court.ANALYSIS_HEIGHT))
-        perceiver = try Perceiver(compiledModelURL: Self.modelURL(), band: band)
-        log = PerceptionLog(url: MatchStore.file("perception.log", of: manifest.id))
-        // Replay. Entries are in order by construction; anything else (an
-        // older build's hole, a duplicate) is bridged with nobody-seen samples
-        // or skipped rather than trusted.
-        let empty = PerceivedSample(near: PassRow(), far: PassRow())
-        log.readEach { entry in
-            guard entry.sourceFrame >= analysis.expectedSourceFrame,
-                  (entry.sourceFrame - analysis.expectedSourceFrame) % analysis.poseStride == 0 else { return }
-            while analysis.expectedSourceFrame < entry.sourceFrame {
-                let frame = analysis.expectedSourceFrame
-                analysis.replay(empty, sourceFrame: frame,
-                                cameraWarp: analysis.camera.isSampleFrame(frame) ? .some(nil) : nil)
-            }
-            analysis.replay(entry.perceived, sourceFrame: entry.sourceFrame, cameraWarp: entry.cameraWarp)
-        }
-        status = Status()
-        status.samplesAnalysed = analysis.expectedSourceFrame / analysis.poseStride
-        status.secondsAnalysed = Double(analysis.expectedSourceFrame) / sourceFPS
+        poseStride = PerceiveRules.stride(sourceFPS: manifest.sourceFPS).stride
+        let log = PerceptionLog(url: MatchStore.file("perception.log", of: manifest.id))
+        // Entries are in order by construction; the next sample is after the last.
+        var last = -1
+        log.readEach { last = max(last, $0.sourceFrame) }
+        let next = last < 0 ? 0 : last + poseStride
+        nextSourceFrame = next
+        status = Status(samplesAnalysed: next / poseStride, secondsAnalysed: Double(next) / manifest.sourceFPS)
+        self.log = log
+        nearPass = NearPass(model: try Anya2Perception.PoseModel(compiledModelURL: Self.modelURL()))
         for segment in manifest.segments { insert(segment) }
     }
 
@@ -105,7 +88,7 @@ actor AnalysisScheduler {
     /// of order).
     private func insert(_ segment: MatchManifest.Segment) {
         guard !queuedIndices.contains(segment.index),
-              segment.firstSourceFrame + segment.count * analysis.poseStride > analysis.expectedSourceFrame else { return }
+              segment.firstSourceFrame + segment.count * poseStride > nextSourceFrame else { return }
         queuedIndices.insert(segment.index)
         let at = queue.firstIndex { $0.index > segment.index } ?? queue.count
         queue.insert(segment, at: at)
@@ -127,7 +110,7 @@ actor AnalysisScheduler {
             do { try await analyse(segment) } catch {
                 // An unreadable segment (e.g. cut short by a kill) or a pose
                 // failure counts as nobody seen: the timeline must not stall.
-                try? fillGap(upTo: segment.firstSourceFrame + segment.count * analysis.poseStride)
+                try? fillGap(upTo: segment.firstSourceFrame + segment.count * poseStride)
             }
             queue.removeFirst()
             queuedIndices.remove(segment.index)
@@ -135,77 +118,57 @@ actor AnalysisScheduler {
         }
     }
 
-    /// The whole match's result, once every recorded segment is analysed.
-    /// `segments`: the manifest's, so nothing still in flight is missed.
-    func finish(segments: [MatchManifest.Segment]) async -> BatchResult {
+    /// Every recorded segment analysed (Stop): the near log is complete up to
+    /// the end of the recording. `segments`: the manifest's, so nothing still
+    /// in flight is missed. `totalFrames`: the timeline's end.
+    func finish(segments: [MatchManifest.Segment], totalFrames: Int) async throws {
         ignoreHeat = true
         for segment in segments { insert(segment) }
         while running || !queue.isEmpty {
             if !running { await drain() } else { try? await Task.sleep(for: .milliseconds(100)) }
         }
-        return analysis.finish()
+        try fillGap(upTo: totalFrames)
+        try log.append([], sync: true)
     }
 
     // ── one segment ───────────────────────────────────────────────────────
 
     private func analyse(_ segment: MatchManifest.Segment) async throws {
         try fillGap(upTo: segment.firstSourceFrame)
-        let folder = MatchStore.folder(matchID)
-        let near = try await ProxySegmentReader(url: folder.appendingPathComponent(segment.nearFile))
-        let far = try await ProxySegmentReader(url: folder.appendingPathComponent(segment.farFile))
-        let empty = PerceivedSample(near: PassRow(), far: PassRow())
-        var nearFrame = near.next(), farFrame = far.next()
+        let near = try await ProxySegmentReader(url: MatchStore.folder(matchID).appendingPathComponent(segment.nearFile))
+        var frame = near.next()
         for i in 0..<segment.count {
-            let sourceFrame = segment.firstSourceFrame + i * analysis.poseStride
+            let sourceFrame = segment.firstSourceFrame + i * poseStride
             // Frames are matched to samples by timestamp, so a frame the
             // encoder dropped leaves one sample empty instead of shifting
             // every later one.
-            while let frame = nearFrame, frame.sample < i { nearFrame = near.next() }
-            while let frame = farFrame, frame.sample < i { farFrame = far.next() }
-            guard sourceFrame >= analysis.expectedSourceFrame else { continue }   // already in the log
-            var perceived = empty
-            if let n = nearFrame, n.sample == i, let f = farFrame, f.sample == i {
-                perceived = try autoreleasepool { try perceiver.perceive(nearFrame: n.pixels, farBandFrame: f.pixels) }
-            }
-            var cameraWarp: Homography?? = nil
-            if analysis.camera.isSampleFrame(sourceFrame), let n = nearFrame, n.sample == i {
-                let gray = grayscale(of: n.pixels)
-                gray.pixels.withUnsafeBufferPointer { buffer in
-                    analysis.add(perceived, sourceFrame: sourceFrame,
-                                 cameraFrame: GrayFrame(pixels: buffer.baseAddress!, width: gray.width,
-                                                        height: gray.height, bytesPerRow: gray.width))
-                }
-                cameraWarp = .some(analysis.camera.lastRegisteredWarp)
-            } else {
-                analysis.add(perceived, sourceFrame: sourceFrame, cameraFrame: nil)
-                if analysis.camera.isSampleFrame(sourceFrame) { cameraWarp = .some(nil) }
-            }
-            try log.append([LoggedSample(sourceFrame: sourceFrame, cameraWarp: cameraWarp, perceived: perceived)],
-                           sync: false)
-            status.nearPlayers = perceived.near.confidences.filter { !$0.isNaN }.count
-            status.farPlayers = perceived.far.confidences.filter { !$0.isNaN }.count
+            while let f = frame, f.sample < i { frame = near.next() }
+            guard sourceFrame >= nextSourceFrame else { continue }   // already in the log
+            var row = PassRow()
+            if let f = frame, f.sample == i { row = try autoreleasepool { try nearPass.people(in: f.pixels) } }
+            try log.append([LoggedSample(sourceFrame: sourceFrame, cameraWarp: nil,
+                                         perceived: PerceivedSample(near: row, far: PassRow()))], sync: false)
+            nextSourceFrame = sourceFrame + poseStride
+            status.nearPlayers = row.confidences.filter { !$0.isNaN }.count
         }
         // A segment cut short (kill mid-write) leaves its tail samples empty.
-        try fillGap(upTo: segment.firstSourceFrame + segment.count * analysis.poseStride)
+        try fillGap(upTo: segment.firstSourceFrame + segment.count * poseStride)
         try log.append([], sync: true)
     }
 
     /// Nobody-seen samples for timeline frames no segment covers (the seam
-    /// between two recording parts, or a lost segment), each logged as added.
+    /// between two recording parts, or a lost segment).
     private func fillGap(upTo sourceFrame: Int) throws {
         let empty = PerceivedSample(near: PassRow(), far: PassRow())
-        while analysis.expectedSourceFrame < sourceFrame {
-            let frame = analysis.expectedSourceFrame
-            analysis.add(empty, sourceFrame: frame, cameraFrame: nil)
-            try log.append([LoggedSample(sourceFrame: frame,
-                                         cameraWarp: analysis.camera.isSampleFrame(frame) ? .some(nil) : nil,
-                                         perceived: empty)], sync: false)
+        while nextSourceFrame < sourceFrame {
+            try log.append([LoggedSample(sourceFrame: nextSourceFrame, cameraWarp: nil, perceived: empty)], sync: false)
+            nextSourceFrame += poseStride
         }
     }
 
     private func publish() {
-        status.samplesAnalysed = analysis.expectedSourceFrame / analysis.poseStride
-        status.secondsAnalysed = Double(analysis.expectedSourceFrame) / sourceFPS
+        status.samplesAnalysed = nextSourceFrame / poseStride
+        status.secondsAnalysed = Double(nextSourceFrame) / sourceFPS
         status.segmentsWaiting = queue.count
         onStatus?(status)
     }

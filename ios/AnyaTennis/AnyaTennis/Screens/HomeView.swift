@@ -9,7 +9,7 @@ struct HomeView: View {
 
     private var finished: [MatchManifest] { model.matches.filter { $0.state == .finished } }
     private var unfinished: [MatchManifest] {
-        model.matches.filter { [.calibrated, .paused, .recording, .failed, .finishing].contains($0.state) }
+        model.matches.filter { [.calibrated, .paused, .recording, .needsCourt, .failed, .finishing].contains($0.state) }
     }
 
     var body: some View {
@@ -69,15 +69,27 @@ struct HomeView: View {
         }
     }
 
+    private var waitingForCourt: Int { unfinished.filter { $0.state == .needsCourt }.count }
+
+    private var bannerTitle: String {
+        if waitingForCourt == unfinished.count {
+            return waitingForCourt == 1 ? "A match is waiting for its court" : "\(waitingForCourt) matches are waiting for their court"
+        }
+        return unfinished.count == 1 ? "A match was interrupted" : "\(unfinished.count) matches need finishing"
+    }
+
+    private var bannerText: String {
+        waitingForCourt == unfinished.count ? "Tap the four corners in My matches to make the reel."
+                                            : "What was recorded is safe. Pick it up in My matches."
+    }
+
     private var interruptedBanner: some View {
         Button { model.showMatches() } label: {
             HStack(spacing: 14) {
                 Image(systemName: "pause.circle.fill").font(.title2).foregroundStyle(Theme.warning)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(unfinished.count == 1 ? "A match was interrupted" : "\(unfinished.count) matches were interrupted")
-                        .font(.headline)
-                    Text("What was recorded is safe. Resume or finish it in My matches.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    Text(bannerTitle).font(.headline)
+                    Text(bannerText).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)

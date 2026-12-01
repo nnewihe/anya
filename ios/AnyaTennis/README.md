@@ -1,7 +1,8 @@
 # Anya Tennis — native iOS app
 
-Record a match with the phone on a tripod. anya2 runs live, about 10 s behind
-the camera, and the highlight reel is ready seconds after you tap Stop. The app
+Record a match with the phone on a tripod. The near pose pass runs live while
+you record; after Stop you tap the four singles corners on a frame of the
+recording, and the rest of anya2 runs over the whole match. The app
 is pure Swift: Core ML for pose, AVFoundation for capture and cutting, and
 OpenCV only for camera-bump registration.
 
@@ -51,19 +52,23 @@ To time the options on a phone, Debug builds accept `-AnyaComputeUnits cpu|gpu|a
 
 | Folder | What |
 |---|---|
-| `App/` | `AnyaTennisApp` (screens, app model), `MatchController` (one match from calibration to reel) |
-| `Screens/` | Home (tagline, the anyatennis.com poster, Start a match, My matches), Calibrate (tap the 4 singles corners), Record (live status), Paused, Finish (match info while the reel is cut), match list, match detail; `Theme.swift` holds the colours, cards and buttons |
-| `Capture/` | `CameraSession` (4K30, stabilisation off), `MasterRecorder` (fragmented HEVC .mov), `ProxyRecorder` (2 s near/far proxy segments at 15 Hz), `FrameScaler`, `FileReplay` (Debug: a file instead of the camera) |
-| `Analysis/` | `AnalysisScheduler`: segment → pose → camera track → live anya2 → perception log |
-| `Storage/` | `MatchStore` (one folder per match), `MatchManifest`, `CalibrationFrame` |
+| `App/` | `AnyaTennisApp` (screens, app model), `MatchController` (one match from the first frame to the reel) |
+| `Screens/` | Home (tagline, the anyatennis.com poster, Start a match, My matches), Setup (aim the camera), Record (live status), Paused, CourtTap (after Stop: tap the 4 singles corners on a recorded frame), Finish (progress, match info), match list, match detail; `Theme.swift` holds the colours, cards and buttons |
+| `Capture/` | `CameraSession` (4K30, stabilisation off), `MasterRecorder` (fragmented HEVC .mov), `ProxyRecorder` (2 s near proxy segments at 15 Hz), `FrameScaler`, `FileReplay` (Debug: a file instead of the camera) |
+| `Analysis/` | `AnalysisScheduler` (live: segment → near pose → `perception.log`); `CourtFinisher` (after the taps: master → far band → far pose, camera track, anya2 → `finish.log`) |
+| `Storage/` | `MatchStore` (one folder per match), `MatchManifest`, `CalibrationFrame`, `RecordedFrames` (proxy frames to tap the court on) |
 | `Output/` | `ReelExporter` (passthrough cut across parts), `PhotosSaver`, `YouTubeUploader` (resumable, background) |
 
 How a match flows:
-1. **Calibrate.** Tap the 4 singles corners on the live preview. The far band (`FarBand`) comes from that frame alone.
-2. **Record.** The camera thread writes the master `.mov`, plus two 15 Hz proxies cut into 2 s segments. As each segment lands, `AnalysisScheduler` runs pose on it, then the camera track, then `LiveMatchAnalysis`, and appends to `perception.log`.
+1. **Set up.** Aim the camera so the whole court is in the picture and tap Start recording. Nothing to tap on the court yet: once the phone is up on a tripod or the fence its screen is out of reach.
+2. **Record.** The camera thread writes the master `.mov`, plus a 15 Hz 960×540 proxy cut into 2 s segments. As each segment lands, `AnalysisScheduler` runs the near pose pass on it (it needs no court) and appends to `perception.log`.
 3. **Interruption** (a call, or leaving the app). The part is closed and the match is *paused*; Resume starts a new part on the same timeline.
-4. **Kill.** On the next launch the master's last fragment gives the part's length and the match is paused. Analysis replays `perception.log` in seconds instead of re-running pose.
-5. **Stop.** The backlog drains, `finish()` runs the whole-match steps, and `ReelExporter` cuts the reel by passthrough.
+4. **Kill.** On the next launch the master's last fragment gives the part's length and the match is paused. The near pass resumes after the last `perception.log` entry.
+5. **Stop.** The match *needs its court*. The near backlog keeps draining.
+6. **Tap the court.** On a frame from the middle of the match (a scrubber picks another), decoded from the near proxy exactly as analysis reads it. That frame is the camera track's reference; the far band (`FarBand`) comes from the corners.
+7. **Finish.** `CourtFinisher` runs everything that needs the court over the whole match and `ReelExporter` cuts the reel by passthrough. A kill here resumes from `finish.log` (see "Court after Stop").
+
+A match from an older build (corners tapped before recording) still finishes: it has its court, so Stop goes straight to step 7, which ignores the far people its log already holds.
 
 Build: `xcodegen` (spec in `project.yml`; the generated project is checked in), and `tools/build_opencv.sh` once (OpenCV is not checked in).
 
@@ -72,6 +77,35 @@ To replay a corpus clip in the simulator through the real recording path:
 xcrun simctl launch --console-pty booted com.build2launch.anyatennis \
   -AnyaReplay /path/snippet.mp4 -AnyaCorners "82,384,877,378,579,250,419,245"
 ```
+
+The replay records the file, stops, then taps the court with those corners on the recorded frame nearest 10 s, as a user would after Stop.
+
+## Court after Stop
+
+The court is tapped after Stop, so the far pass, the camera track and stages 5–8 can't run while recording. `CourtFinisher` runs them afterwards, per pose sample:
+
+| Thread | Work | Hardware |
+|---|---|---|
+| 1 | Decode the 4K master (every frame: HEVC is long-GOP), crop the far band out of each pose-sample frame in YUV, convert with BT.601 | video decoder |
+| 2 | Register each camera-sample frame of the near proxy against the tapped frame (`SampleRegistrar`, the same rules as `LiveCameraTrack`) | CPU (OpenCV) |
+| caller | Near people from `perception.log`, the far pass (`FarPass`), the warp → `LiveMatchAnalysis.replay` → `finish.log` | Neural Engine / GPU |
+
+**Timing** (`anya2-bench deferred`, M4 MacBook Pro, macOS 27.2.1, GPU, 85 s app-recorded 4K match, 1152×320 band), per pose sample:
+
+| Step | ms |
+|---|---|
+| Decode the master + crop + BT.601 | 7.1 (283 fps) |
+| Far pass | 6.5 |
+| Registration (every 3rd sample, amortised) | 5.6 (16.8 per camera sample) |
+| Near pass (live, for comparison) | 5.8 |
+
+In sequence that's about 17 s per minute recorded; with the three threads overlapping, about 7 ms per sample, roughly 6–7 minutes per hour of match on the M4. A phone is slower; measure on one with `anya2-bench deferred MATCH_DIR PoseModel.mlpackage` before promising a number.
+
+**Neural Engine on macOS 27.2.1.** Every Neural Engine configuration of the pose model crashes inside Core ML (`BnnsCpuInferenceOperation`, SIGTRAP), on main as well as on this branch; CPU and GPU run. The timings above are GPU for that reason (set `ANYA_COMPUTE=gpu`). Whether iOS 27 has the same fault is untested; the app uses the Neural Engine on A12+.
+
+**Resuming.** `finish.log` has the same format as `perception.log`: each entry carries the far people and the warp, with near empty. `DeferredLog.readEach` merges the two logs by source frame, so after a kill the analysis is rebuilt in seconds and the loop carries on. `testDeferredFarEqualsJoined` checks that this, under random chunking and a torn write, equals the joined run (corpus needed: `ANYA2_REPLAY`).
+
+**iOS background limit.** The finisher keeps the screen awake and asks for background time, but iOS suspends the app soon after it leaves the foreground. It then carries on when the app is opened again; Finish resumes it after a kill.
 
 YouTube needs one manual step. Create an iOS OAuth client for `com.build2launch.anyatennis` in Google Cloud. Put its client ID in `project.yml` as `GIDClientID`, and add its reversed ID as a URL scheme. Until then the button is hidden.
 

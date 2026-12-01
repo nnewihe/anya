@@ -1,7 +1,7 @@
 # Anya Tennis on TestFlight and the App Store
 
 The app record is `com.build2launch.anyatennis`, team `696S9GCN96` (set in `project.yml`).
-Build 0.1.0 (1) was uploaded on 2026-11-26 and 0.1.0 (2), the UI refresh, on 2026-11-27, both with Xcode 27.2 / the iOS 27.2 SDK, minimum iOS 16.0.
+Build 0.1.0 (1) was uploaded on 2026-11-26, 0.1.0 (2), the UI refresh, on 2026-11-27, and 0.1.0 (3), the court tapped after Stop, on 2026-12-01, all with Xcode 27.2 / the iOS 27.2 SDK, minimum iOS 16.0.
 
 ## Uploading a build
 
@@ -36,12 +36,12 @@ App Store Connect processes a build for 10–30 minutes, then it appears under T
 
 **Beta App Description**
 
-> Anya Tennis turns a phone on a tripod into a match recorder. Put the phone behind the baseline, tap the four corners of the singles court, and record. While you play, the app finds where every point starts and ends, and when you tap Stop it cuts a highlight reel of just the points, with the walking around and ball-collecting removed. Everything runs on the phone: no account, no upload, no server.
+> Anya Tennis turns a phone on a tripod into a match recorder. Put the phone behind the baseline and record. When you tap Stop, tap the four corners of the singles court on a frame of the recording, and the app finds where every point starts and ends and cuts a highlight reel of just the points, with the walking around and ball-collecting removed. Everything runs on the phone: no account, no upload, no server.
 
 **What to Test**
 
 > Record a real match or practice set, ideally 15 minutes or more. Use a tripod or fence mount behind the baseline, high enough to see the whole court. Check that:
-> - calibration accepts your four taps
+> - after Stop, the court screen accepts your four taps on a frame of the recording
 > - the "analysis N s behind" counter keeps moving while you record
 > - the reel after Stop contains your points and not the gaps between them
 >
@@ -55,8 +55,8 @@ Use these for both Beta App Review and App Review.
 
 > Anya Tennis records a tennis match from a phone on a tripod and makes a highlight reel of the points. It needs a tennis court to show its main result. Without one, reviewers can still try the full flow:
 > 1. Tap **New match** and allow the camera.
-> 2. Tap any four points on the preview as the "court corners", for example the corners of a table or a room.
-> 3. Tap **Stop** after a minute. The app analyses the recording, and if it finds no points it says so ("No points were found in this recording") and keeps the full recording, which can be saved to Photos.
+> 2. Tap **Start recording**.
+> 3. Tap **Stop** after a minute, then tap any four points on the frame shown as the "court corners", for example the corners of a table or a room, and tap **Make the reel**. The app analyses the recording, and if it finds no points it says so ("No points were found in this recording") and keeps the full recording, which can be saved to Photos.
 >
 > The app needs at least 10 GB of free storage to start recording, because a match is about 15 GB an hour at 4K.
 >
@@ -78,17 +78,17 @@ Use these for both Beta App Review and App Review.
 
 **Promotional text (170)**
 
-> Record your match from a tripod and get a reel of every point the moment you tap Stop. No account, no upload: it all runs on your iPhone.
+> Record your match from a tripod, tap the court once after you stop, and get a reel of every point. No account, no upload: it all runs on your iPhone.
 
 **Description**
 
 > Anya Tennis records your tennis match and cuts out everything that isn't tennis.
 >
-> Put your iPhone on a tripod behind the baseline, tap the four corners of the singles court, and press record. While you play, Anya watches both players, recognises serves at either end, and spots when each point is over. Tap Stop and your highlight reel is ready in moments: every point, in order, without the walking, towel breaks and ball-collecting in between.
+> Put your iPhone on a tripod behind the baseline and press record. After the match, tap the four corners of the singles court on a frame of the recording. While you play, Anya watches both players, recognises serves at either end, and spots when each point is over. Tap Stop and your highlight reel is ready in moments: every point, in order, without the walking, towel breaks and ball-collecting in between.
 >
 > • Records in 4K, with the full match kept alongside the reel
 > • Finds point starts from serves at both ends of the court, and point ends from how the players move
-> • Analysis runs live while you record, so the reel is ready right after Stop
+> • No fiddling with the phone on the tripod: tap the court after the match, on a frame of the recording
 > • Interrupted by a call? The recording pauses safely and resumes where it left off
 > • Save to Photos, share, or upload to your own YouTube channel
 > • Private by design: no account, no server. Your video never leaves your phone unless you send it somewhere.
@@ -101,7 +101,7 @@ Use these for both Beta App Review and App Review.
 
 **Screenshots:**
 - Required: 6.9" (1320×2868 or 2868×1320) and 6.5" (1284×2778 or 2778×1284).
-- The app is landscape, so take landscape screenshots of calibration, recording with the status bar, Finish, and the reel.
+- The app is landscape, so take landscape screenshots of the court taps, recording with the status bar, Finish, and the reel.
 - Capture from a phone, or from the iPhone 16 Pro Max / 16 Plus simulators, with `xcrun simctl io booted screenshot`.
 
 ## App Privacy (App Store Connect → App Privacy)

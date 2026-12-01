@@ -11,17 +11,26 @@ import Accelerate
 import CoreVideo
 
 /// An NV12 video-range frame (kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-/// as BGRA, converted with the BT.601 matrix.
-public func bgraBT601(fromVideoRangeYUV yuv: CVPixelBuffer) -> CVPixelBuffer {
-    let width = CVPixelBufferGetWidth(yuv), height = CVPixelBufferGetHeight(yuv)
+/// as BGRA, converted with the BT.601 matrix. `region`: convert only this
+/// part of the frame (even x, y, width and height, so it starts and ends on a
+/// whole chroma sample) -- the far band out of a 4K frame.
+public func bgraBT601(fromVideoRangeYUV yuv: CVPixelBuffer,
+                      region: (x: Int, y: Int, width: Int, height: Int)? = nil) -> CVPixelBuffer {
+    let full = (x: 0, y: 0, width: CVPixelBufferGetWidth(yuv), height: CVPixelBufferGetHeight(yuv))
+    let r = region ?? full
+    precondition(r.x % 2 == 0 && r.y % 2 == 0 && r.width % 2 == 0 && r.height % 2 == 0
+                 && r.x >= 0 && r.y >= 0 && r.x + r.width <= full.width && r.y + r.height <= full.height,
+                 "region must be even-aligned and inside the frame")
+    let width = r.width, height = r.height
     var out: CVPixelBuffer?
     CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &out)
     CVPixelBufferLockBaseAddress(yuv, .readOnly); CVPixelBufferLockBaseAddress(out!, [])
     defer { CVPixelBufferUnlockBaseAddress(out!, []); CVPixelBufferUnlockBaseAddress(yuv, .readOnly) }
-    var y = vImage_Buffer(data: CVPixelBufferGetBaseAddressOfPlane(yuv, 0), height: vImagePixelCount(height),
-                          width: vImagePixelCount(width), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(yuv, 0))
-    var cbcr = vImage_Buffer(data: CVPixelBufferGetBaseAddressOfPlane(yuv, 1), height: vImagePixelCount(height / 2),
-                             width: vImagePixelCount(width / 2), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(yuv, 1))
+    let yRow = CVPixelBufferGetBytesPerRowOfPlane(yuv, 0), cRow = CVPixelBufferGetBytesPerRowOfPlane(yuv, 1)
+    var y = vImage_Buffer(data: CVPixelBufferGetBaseAddressOfPlane(yuv, 0)! + r.y * yRow + r.x,
+                          height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: yRow)
+    var cbcr = vImage_Buffer(data: CVPixelBufferGetBaseAddressOfPlane(yuv, 1)! + (r.y / 2) * cRow + r.x,
+                             height: vImagePixelCount(height / 2), width: vImagePixelCount(width / 2), rowBytes: cRow)
     var dst = vImage_Buffer(data: CVPixelBufferGetBaseAddress(out!), height: vImagePixelCount(height),
                             width: vImagePixelCount(width), rowBytes: CVPixelBufferGetBytesPerRow(out!))
     var range = vImage_YpCbCrPixelRange(Yp_bias: 16, CbCr_bias: 128, YpRangeMax: 235, CbCrRangeMax: 240,

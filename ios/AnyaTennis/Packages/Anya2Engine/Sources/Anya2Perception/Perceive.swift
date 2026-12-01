@@ -79,18 +79,68 @@ public struct PerceivedSample {
     }
 }
 
-/// Runs the two passes on frames from the camera (or a file).
+/// The near pass alone: needs no court, so it runs while recording.
+public final class NearPass {
+    public let model: PoseModel
+    private let geometry = LetterboxGeometry(sourceWidth: Court.ANALYSIS_WIDTH, sourceHeight: Court.ANALYSIS_HEIGHT,
+                                             imageSize: PerceiveRules.NEAR_IMGSZ)
+
+    public init(model: PoseModel) { self.model = model }
+
+    /// `frame`: the 960x540 BGRA analysis frame.
+    public func people(in frame: CVPixelBuffer) throws -> PassRow {
+        guard let input = letterbox(frame, geometry: geometry) else { throw PerceiveError.couldNotAllocateBuffer }
+        return PassRow(try model.people(in: input, geometry: geometry))
+    }
+}
+
+/// The far pass alone: needs the far band, so it runs once the court is known.
+public final class FarPass {
+    public let model: PoseModel
+    public let band: FarBand
+    private let geometry: LetterboxGeometry
+    private let toAnalysis: (scaleX: Float, offsetX: Float, scaleY: Float, offsetY: Float)
+
+    /// The even-aligned source crop that contains the band (for
+    /// `bgraBT601(fromVideoRangeYUV:region:)`), and where the band sits in it.
+    public var alignedCrop: (region: (x: Int, y: Int, width: Int, height: Int), offset: (x: Int, y: Int)) {
+        let x = band.x1 & ~1, y = band.y1 & ~1
+        let width = (band.x1 + band.encodedWidth - x + 1) & ~1, height = (band.y1 + band.encodedHeight - y + 1) & ~1
+        return ((x, y, width, height), (band.x1 - x, band.y1 - y))
+    }
+
+    public init(model: PoseModel, band: FarBand) {
+        self.model = model
+        self.band = band
+        geometry = LetterboxGeometry(sourceWidth: band.encodedWidth, sourceHeight: band.encodedHeight,
+                                     imageSize: PerceiveRules.FAR_IMGSZ)
+        // perceive.far: offset = crop / scale, scale = 1 / scale (Python floats,
+        // cast to float32 when they meet the float32 detections).
+        toAnalysis = (Float(1 / band.scaleX), Float(Double(band.x1) / band.scaleX),
+                      Float(1 / band.scaleY), Float(Double(band.y1) / band.scaleY))
+    }
+
+    /// `bandFrame`: the far band at native resolution (encodedWidth x encodedHeight), BGRA.
+    /// `offset`: where the band starts inside `bandFrame` when that is a
+    /// larger, even-aligned crop of the source (see `alignedCrop`).
+    public func people(in bandFrame: CVPixelBuffer, offset: (x: Int, y: Int) = (0, 0)) throws -> PassRow {
+        let region = offset == (0, 0) ? nil : (x: offset.x, y: offset.y, width: band.encodedWidth, height: band.encodedHeight)
+        guard let input = letterbox(bandFrame, region: region, geometry: geometry)
+        else { throw PerceiveError.couldNotAllocateBuffer }
+        return PassRow(try model.people(in: input, geometry: geometry),
+                       bottomEdge: Double(band.height), toAnalysis: toAnalysis)
+    }
+}
+
+/// Both passes on one sample (batch, tests, the CLI and the bench).
 ///
 /// One model INSTANCE per pass: Core ML re-plans whenever an instance's input
 /// shape changes, and alternating 640x384 / 960xH on one instance cost 60 ms
 /// a sample on the Neural Engine instead of 6.6 ms (M-series Mac, measured).
 public final class Perceiver {
-    public let nearModel: PoseModel
-    public let farModel: PoseModel
-    public let band: FarBand
-    private let nearGeometry: LetterboxGeometry
-    private let farGeometry: LetterboxGeometry
-    private let farToAnalysis: (scaleX: Float, offsetX: Float, scaleY: Float, offsetY: Float)
+    public let near: NearPass
+    public let far: FarPass
+    public var band: FarBand { far.band }
 
     /// `compiledModelURL`: PoseModel.mlmodelc. `computeUnits`: nil = this
     /// device's fastest hardware (ComputeProfile.current).
@@ -100,28 +150,14 @@ public final class Perceiver {
     }
 
     public init(nearModel: PoseModel, farModel: PoseModel, band: FarBand) {
-        self.nearModel = nearModel; self.farModel = farModel
-        self.band = band
-        nearGeometry = LetterboxGeometry(sourceWidth: Court.ANALYSIS_WIDTH, sourceHeight: Court.ANALYSIS_HEIGHT,
-                                         imageSize: PerceiveRules.NEAR_IMGSZ)
-        farGeometry = LetterboxGeometry(sourceWidth: band.encodedWidth, sourceHeight: band.encodedHeight,
-                                        imageSize: PerceiveRules.FAR_IMGSZ)
-        // perceive.far: offset = crop / scale, scale = 1 / scale (Python floats,
-        // cast to float32 when they meet the float32 detections).
-        farToAnalysis = (Float(1 / band.scaleX), Float(Double(band.x1) / band.scaleX),
-                         Float(1 / band.scaleY), Float(Double(band.y1) / band.scaleY))
+        near = NearPass(model: nearModel)
+        far = FarPass(model: farModel, band: band)
     }
 
     /// `nearFrame`: the 960x540 BGRA frame. `farBandFrame`: the far band at
     /// native resolution (encodedWidth x encodedHeight), BGRA.
     public func perceive(nearFrame: CVPixelBuffer, farBandFrame: CVPixelBuffer) throws -> PerceivedSample {
-        guard let nearInput = letterbox(nearFrame, geometry: nearGeometry),
-              let farInput = letterbox(farBandFrame, geometry: farGeometry)
-        else { throw PerceiveError.couldNotAllocateBuffer }
-        let near = try nearModel.people(in: nearInput, geometry: nearGeometry)
-        let far = try farModel.people(in: farInput, geometry: farGeometry)
-        return PerceivedSample(near: PassRow(near),
-                               far: PassRow(far, bottomEdge: Double(band.height), toAnalysis: farToAnalysis))
+        PerceivedSample(near: try near.people(in: nearFrame), far: try far.people(in: farBandFrame))
     }
 }
 

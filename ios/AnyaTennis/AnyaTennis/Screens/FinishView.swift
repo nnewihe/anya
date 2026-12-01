@@ -1,8 +1,8 @@
 // FinishView.swift
 //
-// After Stop: analysis catches up with the camera and the reel is cut --
-// seconds when analysis kept up, longer if the phone ran hot. The match info
-// is typed here meanwhile, so the wait is not idle.
+// After the court is tapped: the near pass catches up, the far player and the
+// camera track are worked out over the whole match (CourtFinisher), and the
+// reel is cut. The match info is typed here meanwhile, so the wait is not idle.
 import SwiftUI
 
 struct FinishView: View {
@@ -33,6 +33,13 @@ struct FinishView: View {
         .padding(.vertical, 8)
         .background(Theme.background.ignoresSafeArea())
         .onAppear { info = model.current?.manifest.info ?? .init() }
+    }
+
+    static func progressText(_ progress: CourtFinisher.Progress, fraction: Double) -> String {
+        if progress.pausedForHeat { return "\(Int(fraction * 100))% · paused while the phone cools" }
+        guard let left = progress.secondsLeft, left > 0 else { return "\(Int(fraction * 100))%" }
+        let minutes = Int((left / 60).rounded(.up))
+        return "\(Int(fraction * 100))% · about \(minutes) min left"
     }
 
     /// A big status symbol in a tinted circle.
@@ -83,12 +90,17 @@ struct FinishView: View {
                 .background(Theme.accent.opacity(0.12), in: Circle())
             Text(controller?.finishingStep.isEmpty == false ? controller!.finishingStep : "Finishing…")
                 .font(Theme.display(24, .bold))
-            let status = controller?.analysisStatus
-            if let status, status.segmentsWaiting > 0 {
+            if let progress = controller?.finishProgress, progress.samplesTotal > 0 {
+                let fraction = Double(progress.samplesDone) / Double(progress.samplesTotal)
+                ProgressView(value: fraction).tint(Theme.accent).frame(maxWidth: 320)
+                Text(Self.progressText(progress, fraction: fraction))
+                    .font(.headline).foregroundStyle(progress.pausedForHeat ? Theme.warning : .secondary).monospacedDigit()
+            } else if let status = controller?.analysisStatus, status.segmentsWaiting > 0 {
                 Text("\(status.segmentsWaiting * 2) s of recording left to analyse")
                     .font(.headline).foregroundStyle(.secondary).monospacedDigit()
             }
-            Text("Keep the app open until the reel is ready.").font(.footnote).foregroundStyle(.tertiary)
+            Text("Keep the app open until the reel is ready. If it closes, Finish carries on where it stopped.")
+                .font(.footnote).foregroundStyle(.tertiary).frame(maxWidth: 360)
         }
     }
 }

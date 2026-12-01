@@ -20,12 +20,13 @@ public final class LiveCameraTrack {
     private var frames: [Int] = []
     private var registered: [Homography?] = []         // per sample, nil = failed
     private var filled: [Homography] = []               // after the fill rule
-    private var lastGood: (warp: Homography, features: Features)?
+    private let registrar: SampleRegistrar
     /// The smoothed, final warps so far (a prefix of the batch track).
     public private(set) var committed: [Homography] = []
 
     public init(reference: CameraReference, sampleStep: Int) {
         self.reference = reference; self.sampleStep = sampleStep
+        registrar = SampleRegistrar(reference: reference)
     }
 
     /// Source frames that are camera samples.
@@ -48,17 +49,12 @@ public final class LiveCameraTrack {
 
     /// Register one sample frame (every `sampleStep`-th source frame, in order).
     public func add(_ frame: GrayFrame, sourceFrame: Int) {
-        var registration = reference.register(frame)
-        if registration.warp == nil, let lastGood {
-            registration = reference.registerViaLastGood(registration.features, lastGoodWarp: lastGood.warp,
-                                                         lastGoodFeatures: lastGood.features)
-        }
-        add(warp: registration.warp, sourceFrame: sourceFrame)
-        if let warp = registration.warp { lastGood = (warp, registration.features) }
+        add(warp: registrar.register(frame), sourceFrame: sourceFrame)
     }
 
-    /// The bookkeeping half of `add`, separate so tests can feed warps directly.
-    func add(warp: Homography?, sourceFrame: Int) {
+    /// The bookkeeping half of `add`: a sample registered elsewhere (by a
+    /// SampleRegistrar, or read back from a log).
+    public func add(warp: Homography?, sourceFrame: Int) {
         frames.append(sourceFrame)
         registered.append(warp)
         fill()
@@ -116,6 +112,28 @@ public final class LiveCameraTrack {
         }
         guard let warp = smoothingFit(source: median, target: points.flatMap { [$0.x, $0.y] }) else { return filled[sample] }
         return isSane(warp) ? warp : filled[sample]
+    }
+}
+
+/// The registration half of the camera loop: each sample frame against the
+/// calibration frame, falling back to the last sample that registered. It
+/// needs only the previous result, not the pose samples, so the finisher runs
+/// it on its own thread, ahead of the pose pass.
+public final class SampleRegistrar {
+    public let reference: CameraReference
+    private var lastGood: (warp: Homography, features: Features)?
+
+    public init(reference: CameraReference) { self.reference = reference }
+
+    /// The next sample frame's warp, in order (nil = it failed).
+    public func register(_ frame: GrayFrame) -> Homography? {
+        var registration = reference.register(frame)
+        if registration.warp == nil, let lastGood {
+            registration = reference.registerViaLastGood(registration.features, lastGoodWarp: lastGood.warp,
+                                                         lastGoodFeatures: lastGood.features)
+        }
+        if let warp = registration.warp { lastGood = (warp, registration.features) }
+        return registration.warp
     }
 }
 
