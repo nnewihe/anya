@@ -3,7 +3,8 @@
 // Record a tennis match; get the highlight reel seconds after Stop.
 //
 // Screens, in the order a match goes through them:
-//   MatchListView     home: past matches, "New match", interrupted matches
+//   HomeView          what Anya Tennis is, how it works; New match / My matches
+//   MatchListView     past matches, "New match", interrupted matches
 //   CalibrateView     camera preview; tap the four singles corners
 //   RecordView        recording, with live analysis status; Stop
 //   (PausedView)      after a phone call / backgrounding: resume or finish
@@ -57,15 +58,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 @MainActor
 final class AppModel: ObservableObject {
     enum Screen: Equatable {
+        case home
         case list
-        case calibrate
+        case setup            // aim the camera, then Start recording
         case record
+        case court            // after Stop: tap the four corners on a recorded frame
         case paused
         case finish
         case detail(String)
     }
 
-    @Published var screen: Screen = .list
+    @Published var screen: Screen = .home
     @Published var matches: [MatchManifest] = []
     @Published var current: MatchController? {
         didSet {
@@ -118,15 +121,23 @@ final class AppModel: ObservableObject {
         do {
             try camera.configure()
             camera.start()
-            screen = .calibrate
+            screen = .setup
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func calibrated(_ controller: MatchController) async {
-        current = controller
-        await record()
+    /// Start recording a new match (from the setup screen).
+    func startMatch() async {
+        do {
+            let controller = try MatchController.create(camera: camera)
+            current = controller
+            await record()
+            // Nothing recorded (e.g. low storage): don't leave an empty match behind.
+            if !controller.isRecording && controller.manifest.parts.isEmpty { delete(controller.manifest.id) }
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     func record() async {
@@ -141,7 +152,7 @@ final class AppModel: ObservableObject {
         } catch {
             self.error = error.localizedDescription
             refresh()
-            screen = .list   // the match stays listed (calibrated) and can be recorded later
+            screen = .list
         }
     }
 
@@ -158,21 +169,46 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Stop recording: on to the court taps (or, if the court is already
+    /// known, straight to finishing).
     func stop() async {
         guard let current else { return }
-        screen = .finish
         await current.stop()
         camera.stop()
         refresh()
+        await continueFinishing(current)
     }
 
-    /// Finish a paused or failed match without recording more.
+    /// Finish a paused, failed or court-waiting match without recording more.
     func finish(_ manifest: MatchManifest) async {
         if current?.manifest.id != manifest.id { current = MatchController(manifest: manifest, camera: camera) }
+        if manifest.state == .paused { current?.update { $0.state = $0.hasCourt ? .finishing : .needsCourt } }
+        guard let current else { return }
+        await continueFinishing(current)
+    }
+
+    /// The four corners were tapped on `frame` (pose sample `sample`).
+    func setCourt(corners: [CGPoint], frame: CVPixelBuffer, sample: Int) async {
+        guard let current else { return }
+        do {
+            try current.setCourt(corners: corners, frame: frame, sample: sample)
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        await continueFinishing(current)
+    }
+
+    private func continueFinishing(_ controller: MatchController) async {
+        guard controller.manifest.hasCourt else {
+            screen = .court
+            return
+        }
         screen = .finish
-        current?.update { $0.state = .finishing }
-        await current?.finish()
+        await controller.finish()
         refresh()
+        // The tapped frame couldn't anchor the court: back to the taps.
+        if controller.manifest.state == .needsCourt, self.current === controller { screen = .court }
     }
 
     func showDetail(_ id: String) {
@@ -182,10 +218,16 @@ final class AppModel: ObservableObject {
         screen = .detail(id)
     }
 
-    func home() {
+    /// The home page: what the app is, and the way in.
+    func showHome() { leave(to: .home) }
+
+    /// The match list.
+    func showMatches() { leave(to: .list) }
+
+    private func leave(to destination: Screen) {
         if current?.isRecording != true { current = nil; camera.stop() }
         refresh()
-        screen = .list
+        screen = destination
     }
 
     func delete(_ id: String) {
@@ -198,18 +240,24 @@ final class AppModel: ObservableObject {
     private func runReplay(_ replay: ReplayRequest) async {
         do {
             let format = try await FileReplay.format(of: replay.url)
-            let first = try await FileReplay.calibrationFrame(of: replay.url)
-            guard let near = FrameScaler(band: .init(x: 0, y: 0, width: 2, height: 2)).near(first) else { return }
-            let controller = try MatchController.create(corners: replay.corners, calibrationFrame: near, camera: camera,
-                                                        sourceWidth: format.width, sourceHeight: format.height,
-                                                        sourceFPS: format.fps)
+            let controller = try MatchController.create(camera: camera, sourceWidth: format.width,
+                                                        sourceHeight: format.height, sourceFPS: format.fps)
             current = controller
             try await controller.startRecording()
             screen = .record
             print("[replay] recording \(replay.url.lastPathComponent) at \(replay.speed)x")
             try await FileReplay.play(replay.url, into: camera, speed: replay.speed)
             print("[replay] file done; stopping")
-            await stop()
+            await controller.stop()
+            camera.stop()
+            // The court, as a user would tap it after Stop: the replay's corners
+            // on the recorded frame nearest 10 s (camera.reference_index picks frame 300).
+            let wanted = Int((10 * format.fps).rounded())
+            guard let tapped = try await RecordedFrames.frame(of: controller.manifest, near: wanted) else {
+                print("[replay] no recorded frame to tap the court on"); return
+            }
+            print("[replay] court on sample \(tapped.sample)")
+            await setCourt(corners: replay.corners, frame: tapped.pixels, sample: tapped.sample)
             print("[replay] state \(controller.manifest.state.rawValue); reel \(String(describing: controller.manifest.reel)); "
                   + "error \(controller.manifest.lastError ?? "none")")
         } catch {

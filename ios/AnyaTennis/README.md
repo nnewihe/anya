@@ -1,7 +1,8 @@
 # Anya Tennis — native iOS app
 
-Record a match with the phone on a tripod. anya2 runs live, about 10 s behind
-the camera, and the highlight reel is ready seconds after you tap Stop. The app
+Record a match with the phone on a tripod. The near pose pass runs live while
+you record; after Stop you tap the four singles corners on a frame of the
+recording, and the rest of anya2 runs over the whole match. The app
 is pure Swift: Core ML for pose, AVFoundation for capture and cutting, and
 OpenCV only for camera-bump registration.
 
@@ -26,6 +27,7 @@ Pose runs wherever is fastest on the phone. `ComputeProfile` (in `Anya2Perceptio
 | A12 and later on iOS 17+ | `MLModel.availableComputeDevices` lists the Neural Engine | Neural Engine (`.all`; Core ML spills unsupported ops to GPU/CPU) | 17.4+: `reshapeFrequency .infrequent` |
 | A12 and later on iOS 16 | Metal GPU family `apple5` | Neural Engine (`.all`) | none on iOS 16 |
 | iPhone X / 8 (A11) | not `apple5` | GPU (`.cpuAndGPU`): A11 has a Neural Engine, but Core ML can't use it | none on iOS 16 |
+| Neural Engine crashed under this OS build | `NeuralEngineGuard` marker left by a dead launch | GPU (`.cpuAndGPU`) until the OS updates | as above |
 | Simulator | | CPU | |
 
 **Benchmark** (`anya2-bench`, M4 MacBook Pro on battery, macOS 15.6.1). The input is 240 samples from an app-recorded 4K match, with a 1152×320 far band. Each figure is the second of two runs and covers both passes: letterbox, pose, decode and NMS. Decoding the proxies adds 0.96 ms per sample on every configuration. Hint levels stand in for iOS versions on the same hardware.
@@ -47,23 +49,71 @@ Rerun the benchmark with `swift build -c release --product anya2-bench`, then `.
 
 To time the options on a phone, Debug builds accept `-AnyaComputeUnits cpu|gpu|ane|all` as a launch argument. `anya2-perceive` takes the same words, or `auto`, as its 7th argument.
 
+### Neural Engine crash on OS 27
+
+**What happened.** On macOS 27.2.1 (M4), the first Neural Engine prediction of the pose model up to build 0.1.0 (2) killed the process. Core ML didn't throw an error: it was a SIGTRAP in libBNNS under `E5RT::Ops::BnnsCpuInferenceOperation::ExecuteSync`. It crashed on `.cpuAndNeuralEngine` and `.all`, at every input shape (640×384, 960×192/288/480), and with or without `reshapeFrequency .infrequent`. CPU and GPU ran fine.
+
+**Cause: the image input's `scale`.** The export had `ct.ImageType(scale=1/255)`. `MLComputePlan` shows Core ML compiling that into two CPU ops, `mul` (×1/255) and `cast` to fp16. They run ahead of the 170 Neural Engine ops, and libBNNS traps executing that CPU segment. The pose network has nothing to do with it:
+
+| Model (all fp16, ImageType input) | Neural Engine on macOS 27.2.1 |
+|---|---|
+| shipped pose model, spec 7 (iOS 16 target) | crash |
+| same, re-exported for iOS 17 or iOS 18 | crash |
+| one 3×3 conv, `scale=1/255` | crash |
+| one 3×3 conv, no `scale` | runs |
+| pose model, ×1/255 moved inside the network, no `scale` | runs |
+
+**Fix.** `tools/export_pose_coreml.py` now multiplies by 1/255 as the network's first op, and the `ImageType` has no `scale`. The mul then runs on the Neural Engine after the input cast, so no CPU segment is left. The app's input doesn't change (BGRA 0..255). Same weights; checks on the re-export:
+
+- fp32 gate against Ultralytics: IoU 1.000, conf 0.000, 0.55 px. Identical to before.
+- fp16 with the Neural Engine allowed: 0.963 / 0.036 / 9.6 px. Identical to before.
+- `PoseModelTests` gate: passes.
+- `anya2-bench`: all 12 configurations run. Neural Engine is about 7 ms/sample, GPU about 14 ms (M4, macOS 27.2.1, 2 segments).
+- Not done: the corpus wasn't re-scored against ground truth. Outputs differ from the old export by fp16 rounding only.
+- The re-export used coremltools 9.0 with torch 2.11 (the pinned torch 2.7 env no longer exists).
+
+**Safety net for faults we don't know about yet.** A SIGTRAP can't be caught at the first prediction, so `NeuralEngineGuard` works across launches:
+
+1. Before each model instance's first Neural Engine prediction, it writes a marker file (OS build + pid) to Application Support/AnyaComputeGuard.
+2. When the prediction returns or throws, it deletes the marker.
+3. If a later launch finds a marker from another process under the same OS build, `ComputeProfile` picks the GPU.
+
+The block is keyed by the OS build, so an OS update tries the Neural Engine again. The user sees one crash, not one per analysis. To see it work on a real crash:
+
+```bash
+anya2-bench --ane-guard MODEL.mlpackage
+```
+
+It makes the first `.all` prediction in a child process, then shows the profile the next launch would pick. With the pre-fix model on macOS 27.2.1 the child crashes (signal 5) and the profile falls back to the GPU. With the fixed model it keeps the Neural Engine. `NeuralEngineGuardTests` cover the marker logic.
+
+**Which OS versions are affected.**
+
+- macOS 27.2.1 (26B131): confirmed.
+- iOS 27: **untested**. No iOS 27 device was available, and the simulator has no Neural Engine (the app runs pose on the CPU there). libBNNS and Core ML's E5 runtime are shared across Apple's OS family, so assume iOS 27 phones on A12+ would crash with the build 0.1.0 (2) model. That build is on TestFlight; the fix needs a new build.
+- macOS 15.6.1: the same model ran on the Neural Engine (the benchmark above).
+- iOS 16–18 / iPhones generally: not checked.
+
 ## The app (`AnyaTennis/`)
 
 | Folder | What |
 |---|---|
-| `App/` | `AnyaTennisApp` (screens, app model), `MatchController` (one match from calibration to reel) |
-| `Screens/` | Calibrate (tap the 4 singles corners), Record (live status), Paused, Finish (match info while the reel is cut), match list, match detail |
-| `Capture/` | `CameraSession` (4K30, stabilisation off), `MasterRecorder` (fragmented HEVC .mov), `ProxyRecorder` (2 s near/far proxy segments at 15 Hz), `FrameScaler`, `FileReplay` (Debug: a file instead of the camera) |
-| `Analysis/` | `AnalysisScheduler`: segment → pose → camera track → live anya2 → perception log |
-| `Storage/` | `MatchStore` (one folder per match), `MatchManifest`, `CalibrationFrame` |
+| `App/` | `AnyaTennisApp` (screens, app model), `MatchController` (one match from the first frame to the reel) |
+| `Screens/` | Home (tagline, the anyatennis.com poster, Start a match, My matches), Setup (aim the camera), Record (live status), Paused, CourtTap (after Stop: tap the 4 singles corners on a recorded frame), Finish (progress, match info), match list, match detail; `Theme.swift` holds the colours, cards and buttons |
+| `Capture/` | `CameraSession` (4K30, stabilisation off), `MasterRecorder` (fragmented HEVC .mov), `ProxyRecorder` (2 s near proxy segments at 15 Hz), `FrameScaler`, `FileReplay` (Debug: a file instead of the camera) |
+| `Analysis/` | `AnalysisScheduler` (live: segment → near pose → `perception.log`); `CourtFinisher` (after the taps: master → far band → far pose, camera track, anya2 → `finish.log`) |
+| `Storage/` | `MatchStore` (one folder per match), `MatchManifest`, `CalibrationFrame`, `RecordedFrames` (proxy frames to tap the court on) |
 | `Output/` | `ReelExporter` (passthrough cut across parts), `PhotosSaver`, `YouTubeUploader` (resumable, background) |
 
 How a match flows:
-1. **Calibrate.** Tap the 4 singles corners on the live preview. The far band (`FarBand`) comes from that frame alone.
-2. **Record.** The camera thread writes the master `.mov`, plus two 15 Hz proxies cut into 2 s segments. As each segment lands, `AnalysisScheduler` runs pose on it, then the camera track, then `LiveMatchAnalysis`, and appends to `perception.log`.
+1. **Set up.** Aim the camera so the whole court is in the picture and tap Start recording. Nothing to tap on the court yet: once the phone is up on a tripod or the fence its screen is out of reach.
+2. **Record.** The camera thread writes the master `.mov`, plus a 15 Hz 960×540 proxy cut into 2 s segments. As each segment lands, `AnalysisScheduler` runs the near pose pass on it (it needs no court) and appends to `perception.log`.
 3. **Interruption** (a call, or leaving the app). The part is closed and the match is *paused*; Resume starts a new part on the same timeline.
-4. **Kill.** On the next launch the master's last fragment gives the part's length and the match is paused. Analysis replays `perception.log` in seconds instead of re-running pose.
-5. **Stop.** The backlog drains, `finish()` runs the whole-match steps, and `ReelExporter` cuts the reel by passthrough.
+4. **Kill.** On the next launch the master's last fragment gives the part's length and the match is paused. The near pass resumes after the last `perception.log` entry.
+5. **Stop.** The match *needs its court*. The near backlog keeps draining.
+6. **Tap the court.** On a frame from the middle of the match (a scrubber picks another), decoded from the near proxy exactly as analysis reads it. That frame is the camera track's reference; the far band (`FarBand`) comes from the corners.
+7. **Finish.** `CourtFinisher` runs everything that needs the court over the whole match and `ReelExporter` cuts the reel by passthrough. A kill here resumes from `finish.log` (see "Court after Stop").
+
+A match from an older build (corners tapped before recording) still finishes: it has its court, so Stop goes straight to step 7, which ignores the far people its log already holds.
 
 Build: `xcodegen` (spec in `project.yml`; the generated project is checked in), and `tools/build_opencv.sh` once (OpenCV is not checked in).
 
@@ -72,6 +122,35 @@ To replay a corpus clip in the simulator through the real recording path:
 xcrun simctl launch --console-pty booted com.build2launch.anyatennis \
   -AnyaReplay /path/snippet.mp4 -AnyaCorners "82,384,877,378,579,250,419,245"
 ```
+
+The replay records the file, stops, then taps the court with those corners on the recorded frame nearest 10 s, as a user would after Stop.
+
+## Court after Stop
+
+The court is tapped after Stop, so the far pass, the camera track and stages 5–8 can't run while recording. `CourtFinisher` runs them afterwards, per pose sample:
+
+| Thread | Work | Hardware |
+|---|---|---|
+| 1 | Decode the 4K master (every frame: HEVC is long-GOP), crop the far band out of each pose-sample frame in YUV, convert with BT.601 | video decoder |
+| 2 | Register each camera-sample frame of the near proxy against the tapped frame (`SampleRegistrar`, the same rules as `LiveCameraTrack`) | CPU (OpenCV) |
+| caller | Near people from `perception.log`, the far pass (`FarPass`), the warp → `LiveMatchAnalysis.replay` → `finish.log` | Neural Engine / GPU |
+
+**Timing** (`anya2-bench deferred`, M4 MacBook Pro, macOS 27.2.1, GPU, 85 s app-recorded 4K match, 1152×320 band), per pose sample:
+
+| Step | ms |
+|---|---|
+| Decode the master + crop + BT.601 | 7.1 (283 fps) |
+| Far pass | 6.5 |
+| Registration (every 3rd sample, amortised) | 5.6 (16.8 per camera sample) |
+| Near pass (live, for comparison) | 5.8 |
+
+In sequence that's about 17 s per minute recorded; with the three threads overlapping, about 7 ms per sample, roughly 6–7 minutes per hour of match on the M4. A phone is slower; measure on one with `anya2-bench deferred MATCH_DIR PoseModel.mlpackage` before promising a number.
+
+**Neural Engine on macOS 27.2.1.** The timings above are GPU because the pose model up to build 0.1.0 (3) crashed on the Neural Engine there. See "Neural Engine crash on OS 27" for the cause and the fix, which ships in build 0.1.0 (4).
+
+**Resuming.** `finish.log` has the same format as `perception.log`: each entry carries the far people and the warp, with near empty. `DeferredLog.readEach` merges the two logs by source frame, so after a kill the analysis is rebuilt in seconds and the loop carries on. `testDeferredFarEqualsJoined` checks that this, under random chunking and a torn write, equals the joined run (corpus needed: `ANYA2_REPLAY`).
+
+**iOS background limit.** The finisher keeps the screen awake and asks for background time, but iOS suspends the app soon after it leaves the foreground. It then carries on when the app is opened again; Finish resumes it after a kill.
 
 YouTube needs one manual step. Create an iOS OAuth client for `com.build2launch.anyatennis` in Google Cloud. Put its client ID in `project.yml` as `GIDClientID`, and add its reversed ID as a URL scheme. Until then the button is hidden.
 

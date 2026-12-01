@@ -2,6 +2,7 @@
 // choice x the Core ML planning hints each iOS version offers?
 //
 //   anya2-bench MATCH_DIR MODEL.mlpackage [SEGMENTS=8] [ROUNDS=2]
+//   anya2-bench deferred MATCH_DIR MODEL.mlpackage [SAMPLES=300]   (Deferred.swift)
 //
 // MATCH_DIR is an app match folder (manifest.json + proxies/), so the input
 // is exactly what AnalysisScheduler sees: 15 Hz near (960x540) and far-band
@@ -20,6 +21,15 @@
 // Each config runs ROUNDS times; the table reports the LAST round (OS model
 // caches warm) and the first round's load time (cold-ish: includes any
 // Neural Engine compile / specialization not already cached by the OS).
+//
+//   anya2-bench --ane-guard MODEL.mlpackage
+//
+// Shows the Neural Engine crash fallback (NeuralEngineGuard) end to end: a
+// CHILD process makes the model's first prediction on .all under a scratch
+// guard; then this process asks ComputeProfile what the next launch would
+// run on and makes a prediction there. Expected: a model that crashes on the
+// Neural Engine (the pre-fix export, on macOS 27.2.1) kills the child and
+// the profile falls back to the GPU; a healthy model keeps the Neural Engine.
 import Anya2Engine
 import Anya2Perception
 import AVFoundation
@@ -28,6 +38,11 @@ import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = CommandLine.arguments
+if arguments.count > 1 && arguments[1] == "deferred" {   // see Deferred.swift
+    try runDeferredBench(arguments)
+    exit(0)
+}
+if arguments.count >= 3 && arguments[1].hasPrefix("--ane-guard") { exit(neuralEngineGuardCheck(arguments)) }
 guard arguments.count >= 3 else {
     print("usage: anya2-bench MATCH_DIR MODEL.mlpackage [SEGMENTS=8] [ROUNDS=2]")
     exit(2)
@@ -163,5 +178,65 @@ for (unitName, _) in units {
         print(String(format: "| %@ | %@ | %.0f | %.2f / %.2f / %.2f | %.2f | %.1f | %.1fx |",
                      unitName, level.rawValue, r.firstLoadMs, mean, percentile(r.ms, 0.5), percentile(r.ms, 0.95),
                      total, perMinute, 60 / perMinute))
+    }
+}
+
+// ── --ane-guard ───────────────────────────────────────────────────────────
+
+/// One prediction on a mid-grey near-pass input (640x384).
+func greyPrediction(_ model: PoseModel) throws {
+    let geometry = LetterboxGeometry(sourceWidth: 960, sourceHeight: 540, imageSize: 640)
+    var buffer: CVPixelBuffer?
+    CVPixelBufferCreate(nil, geometry.inputWidth, geometry.inputHeight, kCVPixelFormatType_32BGRA,
+                        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+    guard let pixels = buffer else { throw CocoaError(.featureUnsupported) }
+    CVPixelBufferLockBaseAddress(pixels, [])
+    memset(CVPixelBufferGetBaseAddress(pixels), 114, CVPixelBufferGetDataSize(pixels))
+    CVPixelBufferUnlockBaseAddress(pixels, [])
+    _ = try model.people(in: pixels, geometry: geometry)
+}
+
+func neuralEngineGuardCheck(_ arguments: [String]) -> Int32 {
+    if arguments[1] == "--ane-guard-child" {   // MODELC GUARD_DIR
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .all
+        do {
+            let model = try PoseModel(compiledModelURL: URL(fileURLWithPath: arguments[2]), configuration: configuration,
+                                      neuralEngineGuard: NeuralEngineGuard(directory: URL(fileURLWithPath: arguments[3])))
+            try greyPrediction(model)
+            return 0
+        } catch {
+            print("child: \(error)")
+            return 1
+        }
+    }
+    do {
+        let compiled = try MLModel.compileModel(at: URL(fileURLWithPath: arguments[2]))
+        let guardDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("anya-ane-guard-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: guardDirectory) }
+
+        let child = Process()
+        child.executableURL = Bundle.main.executableURL
+        child.arguments = ["--ane-guard-child", compiled.path, guardDirectory.path]
+        try child.run()
+        child.waitUntilExit()
+        let crashed = child.terminationReason == .uncaughtSignal
+        print(crashed ? "first Neural Engine prediction: CRASHED (signal \(child.terminationStatus))"
+                      : "first Neural Engine prediction: \(child.terminationStatus == 0 ? "ok" : "threw (exit \(child.terminationStatus))")")
+
+        let next = ComputeProfile.detect(neuralEngineGuard: NeuralEngineGuard(directory: guardDirectory))
+        print("next launch: \(next)")
+        let configuration = next.configuration()
+        try greyPrediction(try PoseModel(compiledModelURL: compiled, configuration: configuration))
+        print("prediction on \(next.hardware.rawValue): ok")
+
+        let expected: ComputeProfile.Hardware = crashed ? .gpu : .neuralEngine
+        let pass = next.hardware == expected
+        print(pass ? "PASS: \(crashed ? "fell back to the GPU" : "kept the Neural Engine")"
+                   : "FAIL: expected \(expected.rawValue), got \(next.hardware.rawValue)")
+        return pass ? 0 : 1
+    } catch {
+        print("error: \(error)")
+        return 1
     }
 }
