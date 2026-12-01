@@ -38,6 +38,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.build2launch.anyatennis.app.AppModel
+import com.build2launch.anyatennis.analysis.CourtFinisher
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import com.build2launch.anyatennis.storage.MatchManifest
 
 @Composable
@@ -91,15 +95,32 @@ fun FinishScreen(model: AppModel) {
                         CircularProgressIndicator(color = Theme.accent, modifier = Modifier.size(40.dp))
                     }
                     Text(controller?.finishingStep?.ifEmpty { null } ?: "Finishing…", style = Theme.display(24), textAlign = TextAlign.Center)
+                    val progress = controller?.finishProgress
                     val waiting = controller?.analysisStatus?.segmentsWaiting ?: 0
-                    if (waiting > 0) Text("${waiting * 2} s of recording left to analyse", fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold, color = Theme.secondary)
+                    if (progress != null && progress.samplesTotal > 0) {
+                        val fraction = progress.samplesDone.toFloat() / progress.samplesTotal
+                        LinearProgressIndicator(progress = { fraction }, color = Theme.accent, trackColor = Theme.stroke,
+                            modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth())
+                        Text(progressText(progress, fraction), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (progress.pausedForHeat) Theme.warning else Theme.secondary)
+                    } else if (waiting > 0) {
+                        Text("${waiting * 2} s of recording left to analyse", fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold, color = Theme.secondary)
+                    }
                     // Android keeps going in the background (a foreground service), unlike iOS.
                     Text("You can leave the app; the reel keeps being made.", fontSize = 13.sp, color = Theme.tertiary)
                 }
             }
         }
     }
+}
+
+private fun progressText(progress: CourtFinisher.Progress, fraction: Float): String {
+    val percent = (fraction * 100).toInt()
+    if (progress.pausedForHeat) return "$percent% · paused while the phone cools"
+    val left = progress.secondsLeft ?: return "$percent%"
+    if (left <= 0) return "$percent%"
+    return "$percent% · about ${kotlin.math.ceil(left / 60).toInt()} min left"
 }
 
 @Composable

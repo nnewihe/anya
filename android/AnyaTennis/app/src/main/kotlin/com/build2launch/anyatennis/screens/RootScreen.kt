@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -64,7 +65,8 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
         when (val screen = model.screen) {
             AppModel.Screen.Home -> HomeScreen(model, requestPermissions)
             AppModel.Screen.List -> MatchListScreen(model, requestPermissions)
-            AppModel.Screen.Calibrate -> CalibrateScreen(model)
+            AppModel.Screen.Setup -> SetupScreen(model)
+            AppModel.Screen.Court -> CourtTapScreen(model)
             AppModel.Screen.Record -> RecordScreen(model)
             AppModel.Screen.Paused -> PausedScreen(model)
             AppModel.Screen.Finish -> FinishScreen(model)
@@ -73,7 +75,8 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
     }
     // Back goes where the screen's own back button goes.
     when (model.screen) {
-        AppModel.Screen.List, AppModel.Screen.Calibrate -> BackHandler { model.showHome() }
+        AppModel.Screen.List, AppModel.Screen.Setup -> BackHandler { model.showHome() }
+        AppModel.Screen.Court -> BackHandler { model.showMatches() }
         is AppModel.Screen.Detail -> BackHandler { model.showMatches() }
         else -> {}
     }
@@ -129,7 +132,7 @@ fun MatchListScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
             }
         }
         if (unfinished.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Interrupted") }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("To finish") }
             items(unfinished, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { match ->
                 InterruptedCard(match, model, requestPermissions) { deleting = match }
             }
@@ -197,20 +200,28 @@ private fun subtitle(match: MatchManifest): String {
 /** A match that stopped before its reel: resume, finish or delete it. */
 @Composable
 private fun InterruptedCard(match: MatchManifest, model: AppModel, requestPermissions: (() -> Unit) -> Unit, onDelete: () -> Unit) {
-    Row(Modifier.fillMaxWidth().card(14.dp, Theme.warning.copy(alpha = 0.10f)),
+    val waitingForCourt = match.state == MatchManifest.State.needsCourt
+    Row(Modifier.fillMaxWidth().card(14.dp, (if (waitingForCourt) Theme.accent else Theme.warning).copy(alpha = 0.10f)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         MatchThumbnail(match.id, Modifier.size(120.dp, 68.dp).clip(RoundedCornerShape(12.dp)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(match.displayTitle, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-            Text(match.lastError ?: if (match.parts.isEmpty()) "Calibrated, not recorded yet."
-                else "Recording stopped unexpectedly. What's recorded is safe.",
+            Text(match.lastError ?: when {
+                    waitingForCourt -> "Recorded. Tap the four corners of the court to make the reel."
+                    match.parts.isEmpty() -> "Not recorded yet."
+                    else -> "Recording stopped unexpectedly. What's recorded is safe."
+                },
                 fontSize = 13.sp, color = Theme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (match.state == MatchManifest.State.paused || match.state == MatchManifest.State.calibrated) {
-                PrimaryButton(if (match.parts.isEmpty()) "Record" else "Resume", { requestPermissions { model.resume(match) } }, tint = Theme.record)
+            if (waitingForCourt) {
+                PrimaryButton("Tap the court", { model.finish(match) }, icon = Icons.Filled.TouchApp)
+            } else {
+                if (match.state == MatchManifest.State.paused || match.state == MatchManifest.State.calibrated) {
+                    PrimaryButton(if (match.parts.isEmpty()) "Record" else "Resume", { requestPermissions { model.resume(match) } }, tint = Theme.record)
+                }
+                if (match.parts.isNotEmpty()) SecondaryButton("Finish", { model.finish(match) })
             }
-            if (match.parts.isNotEmpty()) SecondaryButton("Finish", { model.finish(match) })
             SecondaryButton(null, onDelete, icon = Icons.Filled.Delete, tint = Theme.record)
         }
     }

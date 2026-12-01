@@ -99,6 +99,84 @@ class LiveMatchAnalysisTest {
         }
     }
 
+    /**
+     * The court tapped after Stop: near people logged while recording, far people
+     * + camera logged by the finisher in random chunks -- torn once by a kill and
+     * resumed by a fresh log -- then replayed through DeferredLog. Must give
+     * exactly the joined run's result.
+     */
+    @Test fun deferredFarEqualsJoined() {
+        val model = WalkingModel.bundled()
+        val folder = kotlin.io.path.createTempDirectory("deferred").toFile()
+        try {
+            for (clip in clips()) {
+                val name = clip.meta.clip
+                val near = clip.poseDetections("near")
+                val far = clip.poseDetections("far")
+                val sourceFPS = clip.meta.fps * clip.meta.stride
+                val python = clip.geometry
+                val corners = clip.meta.corners.map { Point2(it[0], it[1]) }
+                val step = CameraRules.sampleStep(sourceFPS)
+                fun analysis() = LiveMatchAnalysis(LiveCameraTrack(null, corners, step, ::testFitter),
+                    python.referenceHomography, sourceFPS, model)
+                val joined = analysis()
+                val total = minOf(near.samples, far.samples)
+                val random = java.util.Random(name.hashCode().toLong() + 11)
+                val cameras = (0 until total).map { i ->
+                    val frame = i * joined.poseStride
+                    if (!joined.camera.isSampleFrame(frame)) CameraSample.None
+                    else if (random.nextDouble() < 0.1) CameraSample.Failed
+                    else CameraSample.Registered(python.cameraTrack.warps[python.cameraTrack.sampleIndex(frame)])
+                }
+                for (i in 0 until total) {
+                    joined.replay(PerceivedSample(rowOf(near, i), rowOf(far, i)), i * joined.poseStride, cameras[i])
+                }
+                val expected = joined.finish()
+
+                // While recording: near only.
+                val nearLog = PerceptionLog(File(folder, "$name-near.log"))
+                nearLog.append((0 until total).map {
+                    LoggedSample(it * joined.poseStride, CameraSample.None, PerceivedSample(rowOf(near, it), PassRow()))
+                })
+                nearLog.close()
+                // After the taps: far + camera, in random chunks, torn once by a kill.
+                val finishFile = File(folder, "$name-finish.log")
+                var finishLog = PerceptionLog(finishFile)
+                fun entry(i: Int) = LoggedSample(i * joined.poseStride, cameras[i], PerceivedSample(PassRow(), rowOf(far, i)))
+                val killAt = total / 2 + random.nextInt(maxOf(1, total / 4))
+                var i = 0
+                while (i < total) {
+                    val chunk = minOf(total - i, 1 + random.nextInt(40))
+                    if (killAt in i until i + chunk) {
+                        finishLog.close()
+                        val bytes = java.io.ByteArrayOutputStream().also { PerceptionLog.encode(entry(i), it) }.toByteArray()
+                        java.io.FileOutputStream(finishFile, true).use { it.write(bytes, 0, bytes.size / 2) }   // torn tail
+                        finishLog = PerceptionLog(finishFile)                                                  // the app restarts
+                    }
+                    finishLog.append((i until i + chunk).map(::entry), sync = false)
+                    i += chunk
+                }
+                finishLog.close()
+                val deferred = analysis()
+                var merged = 0
+                DeferredLog.readEach(nearLog, PerceptionLog(finishFile)) {
+                    deferred.replay(it.perceived, it.sourceFrame, it.camera)
+                    merged += 1
+                }
+                assertEquals(total, merged, "$name merged entries")
+                val result = deferred.finish()
+                assertSame(expected.live, result.live, "$name live score")
+                assertEquals(expected.nearServes, result.nearServes, "$name near serves")
+                assertEquals(expected.farServes, result.farServes, "$name far serves")
+                assertEquals(expected.pointEnds, result.pointEnds, "$name point ends")
+                assertEquals(expected.reel.segments.map { listOf(it.start, it.stop, it.side) },
+                    result.reel.segments.map { listOf(it.start, it.stop, it.side) }, "$name segments")
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     private fun assertSame(want: DoubleArray, got: DoubleArray, label: String) {
         assertEquals(want.size, got.size, "$label length")
         val diffs = want.indices.count { !(want[it] == got[it] || (want[it].isNaN() && got[it].isNaN())) }

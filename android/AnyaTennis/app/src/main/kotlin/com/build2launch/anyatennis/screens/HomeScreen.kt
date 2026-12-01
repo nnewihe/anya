@@ -44,13 +44,14 @@ import com.build2launch.anyatennis.app.AppModel
 import com.build2launch.anyatennis.storage.MatchManifest
 
 val UNFINISHED = setOf(MatchManifest.State.calibrated, MatchManifest.State.paused, MatchManifest.State.recording,
-    MatchManifest.State.failed, MatchManifest.State.finishing)
+    MatchManifest.State.needsCourt, MatchManifest.State.failed, MatchManifest.State.finishing)
 
 @Composable
 fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
     LaunchedEffect(Unit) { model.refresh() }
     val finished = model.matches.count { it.state == MatchManifest.State.finished }
     val unfinished = model.matches.count { it.state in UNFINISHED }
+    val waitingForCourt = model.matches.count { it.state == MatchManifest.State.needsCourt }
 
     BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
         val height = maxHeight
@@ -88,7 +89,7 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
                 Image(painterResource(R.drawable.poster), null, contentScale = ContentScale.Crop,
                     modifier = Modifier.size(posterHeight * 2 / 3, posterHeight).clip(Theme.cardShape).border(1.dp, Theme.stroke, Theme.cardShape))
             }
-            if (unfinished > 0) InterruptedBanner(unfinished) { model.showMatches() }
+            if (unfinished > 0) InterruptedBanner(unfinished, waitingForCourt) { model.showMatches() }
             }
             Spacer(Modifier.size(0.dp))
         }
@@ -96,15 +97,22 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
 }
 
 @Composable
-private fun InterruptedBanner(count: Int, onClick: () -> Unit) {
+private fun InterruptedBanner(count: Int, waitingForCourt: Int, onClick: () -> Unit) {
+    val allWaiting = waitingForCourt == count
     Row(
         Modifier.fillMaxWidth().clip(Theme.cardShape).clickable(onClick = onClick).card(16.dp, Theme.warning.copy(alpha = 0.12f)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(Icons.Filled.PauseCircle, null, tint = Theme.warning, modifier = Modifier.size(28.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (count == 1) "A match was interrupted" else "$count matches were interrupted", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-            Text("What was recorded is safe. Resume or finish it in My matches.", color = Theme.secondary, fontSize = 15.sp)
+            Text(when {
+                allWaiting && count == 1 -> "A match is waiting for its court"
+                allWaiting -> "$count matches are waiting for their court"
+                count == 1 -> "A match was interrupted"
+                else -> "$count matches need finishing"
+            }, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            Text(if (allWaiting) "Tap the four corners in My matches to make the reel."
+                 else "What was recorded is safe. Pick it up in My matches.", color = Theme.secondary, fontSize = 15.sp)
         }
         Box { Icon(Icons.Filled.ChevronRight, null, tint = Theme.tertiary) }
     }

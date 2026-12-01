@@ -1,53 +1,37 @@
-// AnalysisScheduler.kt -- runs anya2 on the match while it is being recorded, a
-// segment at a time (AnalysisScheduler.swift's twin):
+// AnalysisScheduler.kt -- the part of analysis that runs while recording
+// (AnalysisScheduler.swift's twin): the NEAR pose pass, a segment at a time:
 //
-//   proxy segment (2 s) -> decode -> pose on near + far (Perceiver)
-//     -> camera track on every 3rd sample -> LiveMatchAnalysis
-//     -> perception.log (so a restart resumes here)
+//   proxy segment (2 s) -> decode -> near pose (NearPass) -> perception.log
 //
-// It runs behind the camera by however long a segment takes to analyse, and
-// catches up when it can. Recording always wins: when the phone gets hot
-// (thermal status SEVERE or worse) analysis pauses between segments and the
-// backlog drains after Stop.
+// It needs no court, so it runs from the first frame; everything that needs the
+// court (the far pass, the camera track, stages 5-8) runs after Stop in
+// CourtFinisher, once the corners are tapped. It runs behind the camera by
+// however long a segment takes, and catches up when it can. Recording always
+// wins: when the phone gets hot (thermal status SEVERE or worse) it pauses
+// between segments and the backlog drains after Stop.
 //
-// Invariant: every sample handed to LiveMatchAnalysis is in the log, in order,
-// with no holes -- each is logged right after it is added. So a restore
-// (replaying the log) is exactly where the live run had got to.
+// Invariant: perception.log holds one entry per pose sample, in order, with no
+// holes (gaps between parts are logged as nobody seen), so after a kill it
+// resumes where it got to, and the finisher can walk it sample by sample.
 //
-// Everything here runs on its own single thread, as the Swift actor does,
-// with two helpers so a sample's work overlaps instead of queueing:
-//   anya.decode     decodes the proxies a few samples ahead
-//   anya.pose.far   runs the far pass while this thread runs the near pass
-// (the GPU runs one model at a time, but each pass's CPU half -- letterbox,
-// input conversion, decode -- overlaps the other's GPU half). Results are the
-// same as running everything in order: each pass owns its model and buffers.
+// Everything here runs on its own single thread, as the Swift actor does, with
+// anya.decode decoding the proxies a few samples ahead.
 package com.build2launch.anyatennis.analysis
 
 import android.content.Context
 import android.os.PowerManager
 import android.util.Log
-import com.build2launch.anya2.engine.BatchResult
 import com.build2launch.anya2.engine.Court
-import com.build2launch.anya2.engine.FarBand
-import com.build2launch.anya2.engine.Homography
-import com.build2launch.anya2.engine.Point2
-import com.build2launch.anya2.engine.WalkingModel
 import com.build2launch.anya2.perception.BgrImage
-import com.build2launch.anya2.perception.CameraReference
-import com.build2launch.anya2.perception.CameraRules
-import com.build2launch.anya2.perception.CameraSample
 import com.build2launch.anya2.perception.LetterboxGeometry
-import com.build2launch.anya2.perception.LiveCameraTrack
-import com.build2launch.anya2.perception.LiveMatchAnalysis
+import com.build2launch.anya2.perception.CameraSample
 import com.build2launch.anya2.perception.LoggedSample
+import com.build2launch.anya2.perception.NearPass
 import com.build2launch.anya2.perception.PassRow
 import com.build2launch.anya2.perception.PerceiveRules
 import com.build2launch.anya2.perception.PerceivedSample
-import com.build2launch.anya2.perception.Perceiver
 import com.build2launch.anya2.perception.PerceptionLog
-import com.build2launch.anya2.perception.grayscale
 import com.build2launch.anyatennis.BuildConfig
-import com.build2launch.anyatennis.storage.CalibrationFrame
 import com.build2launch.anyatennis.storage.MatchManifest
 import com.build2launch.anyatennis.storage.MatchStore
 import kotlinx.coroutines.CoroutineScope
@@ -60,8 +44,6 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.Callable
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -75,19 +57,19 @@ class AnalysisScheduler private constructor(
         val secondsAnalysed: Double = 0.0,
         val segmentsWaiting: Int = 0,
         val nearPlayers: Int = 0,
-        val farPlayers: Int = 0,
         val pausedForHeat: Boolean = false,
         val compute: String = "",
     )
 
     val matchID = manifest.id
     private val sourceFPS = manifest.sourceFPS
+    private val poseStride = PerceiveRules.stride(sourceFPS).first
     private val poseFPS = PerceiveRules.stride(sourceFPS).second
-    private val analysis: LiveMatchAnalysis
-    private val perceiver: Perceiver
-    private val runners: List<LitePoseRunner>
+    private val runner: LitePoseRunner
+    private val nearPass: NearPass
     private val log = PerceptionLog(MatchStore.file("perception.log", manifest.id))
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private var nextSourceFrame = 0                              // the next pose sample the log needs
     private val queue = ArrayList<MatchManifest.Segment>()       // sorted by index, no repeats
     private val queuedIndices = HashSet<Int>()
     private var running = false
@@ -96,45 +78,22 @@ class AnalysisScheduler private constructor(
     private var onStatus: ((Status) -> Unit)? = null
     private val empty = PerceivedSample(PassRow(), PassRow())
     private val decoder = Executors.newSingleThreadExecutor { Thread(it, "anya.decode") }
-    private val farPass = Executors.newSingleThreadExecutor { Thread(it, "anya.pose.far") }
 
     init {
-        val corners = manifest.courtCorners.map { Point2(it.x, it.y) }
-        val reference = CameraReference(CalibrationFrame.load(manifest.id), corners, NativeOpenCv)
-        val camera = LiveCameraTrack(reference, corners, CameraRules.sampleStep(sourceFPS), NativeOpenCv::leastSquaresHomography)
-        analysis = LiveMatchAnalysis(camera, Homography.fromCourtCorners(corners), sourceFPS, WalkingModel.bundled())
-        val band = FarBand(manifest.band.x1, manifest.band.y1, manifest.band.x2, manifest.band.y2,
-            manifest.sourceWidth.toDouble() / Court.ANALYSIS_WIDTH, manifest.sourceHeight.toDouble() / Court.ANALYSIS_HEIGHT)
-        val nearGeometry = LetterboxGeometry(Court.ANALYSIS_WIDTH, Court.ANALYSIS_HEIGHT, PerceiveRules.NEAR_IMGSZ)
-        val farGeometry = LetterboxGeometry(band.encodedWidth, band.encodedHeight, PerceiveRules.FAR_IMGSZ)
-        val near: LitePoseRunner
-        val far: LitePoseRunner
-        try {
-            near = LitePoseRunner.create(context, nearGeometry.inputWidth, nearGeometry.inputHeight)
-            // Created, run and closed on its own thread (a GPU delegate may be tied to one).
-            far = try {
-                onFarThread { LitePoseRunner.create(context, farGeometry.inputWidth, farGeometry.inputHeight) }
-            } catch (error: Throwable) { near.close(); throw error }
+        // Entries are in order by construction; the next sample is after the last.
+        var last = -1
+        log.readEach { last = maxOf(last, it.sourceFrame) }
+        nextSourceFrame = if (last < 0) 0 else last + poseStride
+        val geometry = LetterboxGeometry(Court.ANALYSIS_WIDTH, Court.ANALYSIS_HEIGHT, PerceiveRules.NEAR_IMGSZ)
+        runner = try {
+            LitePoseRunner.create(context, geometry.inputWidth, geometry.inputHeight)
         } catch (error: Throwable) {
-            decoder.shutdown(); farPass.shutdown()
+            decoder.shutdown()
             throw error
         }
-        runners = listOf(near, far)
-        perceiver = Perceiver(near, far, band)
-        Log.i(TAG, "pose: near ${near.width}x${near.height} on ${near.hardware}, far ${far.width}x${far.height} on ${far.hardware}")
-
-        // Replay. Entries are in order by construction; anything else (a hole,
-        // a duplicate) is bridged with nobody-seen samples or skipped.
-        log.readEach { entry ->
-            val expected = analysis.expectedSourceFrame
-            if (entry.sourceFrame < expected || (entry.sourceFrame - expected) % analysis.poseStride != 0) return@readEach
-            while (analysis.expectedSourceFrame < entry.sourceFrame) {
-                val frame = analysis.expectedSourceFrame
-                analysis.replay(empty, frame, if (analysis.camera.isSampleFrame(frame)) CameraSample.Failed else CameraSample.None)
-            }
-            analysis.replay(entry.perceived, entry.sourceFrame, entry.camera)
-        }
-        status = Status(compute = "near ${near.hardware}, far ${far.hardware}")
+        nearPass = NearPass(runner)
+        Log.i(TAG, "pose: near ${runner.width}x${runner.height} on ${runner.hardware}")
+        status = Status(compute = "near ${runner.hardware}")
         for (segment in manifest.segments) insert(segment)
         updateCounts()
     }
@@ -154,7 +113,7 @@ class AnalysisScheduler private constructor(
     /** Queue `segment` unless it is queued already or the log covers it, keeping timeline order. */
     private fun insert(segment: MatchManifest.Segment) {
         if (segment.index in queuedIndices) return
-        if (segment.firstSourceFrame + segment.count * analysis.poseStride <= analysis.expectedSourceFrame) return
+        if (segment.firstSourceFrame + segment.count * poseStride <= nextSourceFrame) return
         queuedIndices += segment.index
         val at = queue.indexOfFirst { it.index > segment.index }.let { if (it < 0) queue.size else it }
         queue.add(at, segment)
@@ -180,7 +139,7 @@ class AnalysisScheduler private constructor(
                     // An unreadable segment (cut short by a kill) or a pose failure
                     // counts as nobody seen: the timeline must not stall.
                     Log.w(TAG, "segment ${segment.index} unreadable", error)
-                    runCatching { fillGap(segment.firstSourceFrame + segment.count * analysis.poseStride) }
+                    runCatching { fillGap(segment.firstSourceFrame + segment.count * poseStride) }
                 }
                 queue.removeAt(0)
                 queuedIndices -= segment.index
@@ -191,14 +150,18 @@ class AnalysisScheduler private constructor(
         }
     }
 
-    /** The whole match's result, once every recorded segment is analysed. */
-    suspend fun finish(segments: List<MatchManifest.Segment>): BatchResult = withContext(dispatcher) {
+    /**
+     * Every recorded segment analysed (Stop): the near log is complete up to the
+     * end of the recording. `totalFrames`: the timeline's end.
+     */
+    suspend fun finish(segments: List<MatchManifest.Segment>, totalFrames: Int): Unit = withContext(dispatcher) {
         ignoreHeat = true
         for (segment in segments) insert(segment)
         while (running || queue.isNotEmpty()) {
             if (!running) drain() else delay(100)
         }
-        analysis.finish()
+        fillGap(totalFrames)
+        log.append(emptyList(), sync = true)
     }
 
     // ── one segment ───────────────────────────────────────────────────────
@@ -208,47 +171,31 @@ class AnalysisScheduler private constructor(
         val clock = StageClock()
         val frames = SegmentFrames(segment, MatchStore.folder(matchID))
         var nearPeople = status.nearPlayers
-        var farPeople = status.farPlayers
         try {
             while (true) {
                 val sample = clock.time(0) { frames.next() } ?: break
-                val sourceFrame = segment.firstSourceFrame + sample.index * analysis.poseStride
-                if (sourceFrame < analysis.expectedSourceFrame) continue   // already in the log
+                val sourceFrame = segment.firstSourceFrame + sample.index * poseStride
+                if (sourceFrame < nextSourceFrame) continue   // already in the log
                 val n = sample.near
-                val f = sample.far
-                val perceived = clock.time(1) { if (n != null && f != null) perceive(n, f) else empty }
-                val camera = clock.time(2) {
-                    val cameraFrame = if (n != null && analysis.camera.isSampleFrame(sourceFrame)) grayscale(n) else null
-                    analysis.add(perceived, sourceFrame, cameraFrame)
+                val row = clock.time(1) { if (n != null) nearPass.people(n) else PassRow() }
+                clock.time(2) {
+                    log.append(listOf(LoggedSample(sourceFrame, CameraSample.None, PerceivedSample(row, PassRow()))), sync = false)
                 }
-                clock.time(3) { log.append(listOf(LoggedSample(sourceFrame, camera, perceived)), sync = false) }
-                nearPeople = perceived.near.people
-                farPeople = perceived.far.people
+                nextSourceFrame = sourceFrame + poseStride
+                nearPeople = row.people
             }
         } finally {
             frames.close()
         }
-        status = status.copy(nearPlayers = nearPeople, farPlayers = farPeople)
+        status = status.copy(nearPlayers = nearPeople)
         if (BuildConfig.DEBUG) Log.i(TAG, "segment ${segment.index}: ${clock.report(segment.count)}")
         // A segment cut short (kill mid-write) leaves its tail samples empty.
-        fillGap(segment.firstSourceFrame + segment.count * analysis.poseStride)
+        fillGap(segment.firstSourceFrame + segment.count * poseStride)
         log.append(emptyList(), sync = true)
     }
 
-    /** Both passes at once: far on its thread, near on this one. */
-    private fun perceive(near: BgrImage, far: BgrImage): PerceivedSample {
-        val farRow = farPass.submit(Callable { perceiver.far(far) })
-        val nearRow = try { perceiver.near(near) } finally { runCatching { farRow.get() } }
-        return PerceivedSample(nearRow, unwrap { farRow.get() })
-    }
-
-    private fun <T> onFarThread(block: () -> T): T = unwrap { farPass.submit(Callable { block() }).get() }
-
-    private inline fun <T> unwrap(block: () -> T): T =
-        try { block() } catch (error: ExecutionException) { throw error.cause ?: error }
-
-    /** A segment's frames per sample (either may be missing), decoded ahead on anya.decode. */
-    private class Sample(val index: Int, val near: BgrImage?, val far: BgrImage?)
+    /** A segment's near frame per sample (may be missing), decoded ahead on anya.decode. */
+    private class Sample(val index: Int, val near: BgrImage?)
 
     private inner class SegmentFrames(segment: MatchManifest.Segment, folder: File) : Closeable {
         private val ready = ArrayBlockingQueue<Any>(DECODE_AHEAD)     // Sample, then DONE or the Throwable
@@ -259,18 +206,14 @@ class AnalysisScheduler private constructor(
             decoder.execute {
                 val last: Any = try {
                     ProxySegmentReader(File(folder, segment.nearFile), poseFPS).use { near ->
-                        ProxySegmentReader(File(folder, segment.farFile), poseFPS).use { far ->
-                            var nearFrame = near.next()
-                            var farFrame = far.next()
-                            for (i in 0 until segment.count) {
-                                if (cancelled.get()) break
-                                // Frames are matched to samples by timestamp, so a frame the
-                                // encoder dropped leaves one sample empty instead of shifting
-                                // every later one.
-                                while (nearFrame != null && nearFrame.first < i) nearFrame = near.next()
-                                while (farFrame != null && farFrame.first < i) farFrame = far.next()
-                                ready.put(Sample(i, nearFrame?.takeIf { it.first == i }?.second, farFrame?.takeIf { it.first == i }?.second))
-                            }
+                        var nearFrame = near.next()
+                        for (i in 0 until segment.count) {
+                            if (cancelled.get()) break
+                            // Frames are matched to samples by timestamp, so a frame the
+                            // encoder dropped leaves one sample empty instead of shifting
+                            // every later one.
+                            while (nearFrame != null && nearFrame.first < i) nearFrame = near.next()
+                            ready.put(Sample(i, nearFrame?.takeIf { it.first == i }?.second))
                         }
                     }
                     DONE
@@ -281,7 +224,7 @@ class AnalysisScheduler private constructor(
             }
         }
 
-        /** The next sample's frames, or null after the last. Throws what the decoder threw. */
+        /** The next sample's frame, or null after the last. Throws what the decoder threw. */
         fun next(): Sample? {
             if (ended) return null
             val item = ready.take()
@@ -291,7 +234,7 @@ class AnalysisScheduler private constructor(
             return null
         }
 
-        /** Stop the decoder and wait for it to let go of the files. */
+        /** Stop the decoder and wait for it to let go of the file. */
         override fun close() {
             cancelled.set(true)
             while (!ended) {
@@ -301,12 +244,11 @@ class AnalysisScheduler private constructor(
         }
     }
 
-    /** Nobody-seen samples for timeline frames no segment covers, each logged as added. */
+    /** Nobody-seen samples for timeline frames no segment covers (a seam between parts, a lost segment). */
     private fun fillGap(upTo: Int) {
-        while (analysis.expectedSourceFrame < upTo) {
-            val frame = analysis.expectedSourceFrame
-            val camera = analysis.add(empty, frame, null)
-            log.append(listOf(LoggedSample(frame, camera, empty)), sync = false)
+        while (nextSourceFrame < upTo) {
+            log.append(listOf(LoggedSample(nextSourceFrame, CameraSample.None, empty)), sync = false)
+            nextSourceFrame += poseStride
         }
     }
 
@@ -315,8 +257,8 @@ class AnalysisScheduler private constructor(
 
     private fun updateCounts() {
         status = status.copy(
-            samplesAnalysed = analysis.expectedSourceFrame / analysis.poseStride,
-            secondsAnalysed = analysis.expectedSourceFrame / sourceFPS,
+            samplesAnalysed = nextSourceFrame / poseStride,
+            secondsAnalysed = nextSourceFrame / sourceFPS,
             segmentsWaiting = queue.size,
         )
     }
@@ -329,21 +271,20 @@ class AnalysisScheduler private constructor(
     override fun close() {
         scope.launch {
             log.close()
-            runners[0].close()
-            runCatching { onFarThread { runners[1].close() } }
-            decoder.shutdown(); farPass.shutdown()
+            runner.close()
+            decoder.shutdown()
         }.invokeOnCompletion { dispatcher.close() }
     }
 
-    /** Debug timing of one segment's stages: decode, pose, camera + anya2, log. */
+    /** Debug timing of one segment's stages: decode, near pose, log. */
     private class StageClock {
-        private val nanos = LongArray(4)
+        private val nanos = LongArray(3)
         inline fun <T> time(stage: Int, block: () -> T): T {
             val start = System.nanoTime()
             try { return block() } finally { nanos[stage] += System.nanoTime() - start }
         }
         fun report(samples: Int): String {
-            val names = listOf("waiting for frames", "pose", "camera+anya2", "log")
+            val names = listOf("waiting for frames", "near pose", "log")
             return names.indices.joinToString { "${names[it]} %.0f ms".format(nanos[it] / 1e6 / samples) } + " per sample"
         }
     }
@@ -353,7 +294,7 @@ class AnalysisScheduler private constructor(
         private const val DECODE_AHEAD = 4
         private val DONE = Any()
 
-        /** Restore from the perception log (cheap: no pose is re-run) or start fresh, on the analysis thread. */
+        /** Resume from the perception log or start fresh, on the analysis thread. */
         suspend fun open(context: Context, manifest: MatchManifest): AnalysisScheduler {
             val dispatcher = Executors.newSingleThreadExecutor { Thread(it, "anya.analysis") }.asCoroutineDispatcher()
             return try {

@@ -1,6 +1,6 @@
 // MatchManifest.kt -- everything about one match that must survive the app
-// being killed (MatchManifest.swift's twin, same field names): calibration,
-// the recording's parts, how far analysis got, and the outputs. Saved as
+// being killed (MatchManifest.swift's twin, same field names): the recording's
+// parts, the court (tapped after Stop), how far analysis got, and the outputs. Saved as
 // manifest.json in the match's folder (MatchStore), atomically, on every change.
 package com.build2launch.anyatennis.storage
 
@@ -19,8 +19,9 @@ data class MatchManifest(
     val sourceWidth: Int,
     val sourceHeight: Int,
     val sourceFPS: Double,
-    val courtCorners: List<Point>,          // analysis px (960x540): near-left, near-right, far-right, far-left
-    val band: Band,
+    val courtCorners: List<Point>? = null,  // analysis px (960x540): near-left, near-right, far-right, far-left; null until tapped
+    val band: Band? = null,                 // from the corners
+    val calibrationSample: Int? = null,     // the pose sample (source frame) the corners were tapped on
     val parts: List<Part> = emptyList(),
     val segments: List<Segment> = emptyList(),
     val samplesAnalysed: Int = 0,           // pose samples in the perception log
@@ -33,10 +34,11 @@ data class MatchManifest(
 ) {
     @Serializable
     enum class State {
-        calibrated,     // corners tapped, nothing recorded yet
+        calibrated,     // older builds only: corners tapped before recording, nothing recorded yet
         recording,      // a part is being written (or the app died mid-part)
         paused,         // between parts: interrupted, can resume recording
-        finishing,      // Stop tapped: analysis draining, reel being cut
+        needsCourt,     // Stop tapped; waiting for the four corners to be tapped
+        finishing,      // court known: the far pass, camera track and reel
         finished,       // reel ready
         failed,         // finishing failed; can be retried
     }
@@ -52,7 +54,10 @@ data class MatchManifest(
 
     /** One proxy segment: `count` pose samples starting at `firstSourceFrame`. */
     @Serializable
-    data class Segment(val index: Int, val firstSourceFrame: Int, val count: Int, val nearFile: String, val farFile: String)
+    data class Segment(
+        val index: Int, val firstSourceFrame: Int, val count: Int, val nearFile: String,
+        val farFile: String? = null,        // older builds only: the far band was cut while recording
+    )
 
     @Serializable
     data class Info(
@@ -70,6 +75,9 @@ data class MatchManifest(
 
     @Serializable
     data class Upload(val sessionURL: String? = null, val videoID: String? = null, val privacy: String = "private")
+
+    /** The court is known: the far pass and everything after it can run. */
+    val hasCourt: Boolean get() = courtCorners != null && band != null
 
     /** The timeline's length so far, in source frames. */
     val totalFrames: Int get() = parts.lastOrNull()?.let { it.firstSourceFrame + it.frameCount } ?: 0
@@ -93,14 +101,20 @@ data class MatchManifest(
         require(runCatching { Instant.parse(createdAt) }.isSuccess, "createdAt")
         require(sourceFPS.isFinite() && sourceFPS > 1 && sourceFPS <= 240, "sourceFPS")
         require(sourceWidth in 16..8192 && sourceHeight in 16..8192, "source size")
-        require(courtCorners.size == 4 && courtCorners.all {
-            it.x.isFinite() && it.y.isFinite() && it.x in 0.0..960.0 && it.y in 0.0..540.0
-        }, "courtCorners")
-        require(band.x1 >= 0 && band.y1 >= 0 && band.x2 <= sourceWidth && band.y2 <= sourceHeight &&
-            band.x2 - band.x1 >= 32 && band.y2 - band.y1 >= 32, "band")
+        require((courtCorners == null) == (band == null), "court")
+        courtCorners?.let { corners ->
+            require(corners.size == 4 && corners.all {
+                it.x.isFinite() && it.y.isFinite() && it.x in 0.0..960.0 && it.y in 0.0..540.0
+            }, "courtCorners")
+        }
+        band?.let { band ->
+            require(band.x1 >= 0 && band.y1 >= 0 && band.x2 <= sourceWidth && band.y2 <= sourceHeight &&
+                band.x2 - band.x1 >= 32 && band.y2 - band.y1 >= 32, "band")
+        }
+        require(calibrationSample == null || calibrationSample in 0..100_000_000, "calibrationSample")
         require(parts.all { PART.matches(it.file) && it.firstSourceFrame >= 0 && it.frameCount >= 0 }, "parts")
         require(segments.all {
-            NEAR.matches(it.nearFile) && FAR.matches(it.farFile) && it.firstSourceFrame >= 0 && it.count in 0..1000
+            NEAR.matches(it.nearFile) && (it.farFile == null || FAR.matches(it.farFile)) && it.firstSourceFrame >= 0 && it.count in 0..1000
         }, "segments")
         require(reel == null || reel!!.file == REEL_FILE, "reel")
         require(upload.videoID == null || VIDEO_ID.matches(upload.videoID!!), "videoID")

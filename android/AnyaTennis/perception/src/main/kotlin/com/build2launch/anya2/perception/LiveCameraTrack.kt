@@ -27,7 +27,7 @@ class LiveCameraTrack(
     private val frames = ArrayList<Int>()
     private val registered = ArrayList<Homography?>()     // per sample, null = failed
     private val filled = ArrayList<Homography>()           // after the fill rule
-    private var lastGood: Pair<Homography, Features>? = null
+    private val registrar = reference?.let { SampleRegistrar(it) }
     /** The smoothed, final warps so far (a prefix of the batch track). */
     val committed = ArrayList<Homography>()
 
@@ -45,14 +45,8 @@ class LiveCameraTrack(
 
     /** Register one sample frame (every `sampleStep`-th source frame, in order). */
     fun add(frame: GrayImage, sourceFrame: Int) {
-        val reference = requireNotNull(reference) { "no calibration reference to register against" }
-        var registration = reference.register(frame)
-        val good = lastGood
-        if (registration.warp == null && good != null) {
-            registration = reference.registerViaLastGood(registration.features, good.first, good.second)
-        }
-        add(registration.warp, sourceFrame)
-        registration.warp?.let { lastGood = Pair(it, registration.features) }
+        val registrar = requireNotNull(registrar) { "no calibration reference to register against" }
+        add(registrar.register(frame), sourceFrame)
     }
 
     /** The bookkeeping half of `add`, separate so replay and tests can feed warps directly. */
@@ -116,5 +110,26 @@ class LiveCameraTrack(
         val target = DoubleArray(points.size * 2) { if (it % 2 == 0) points[it / 2].x else points[it / 2].y }
         val warp = fitter(medianPoints, target) ?: return filled[sample]
         return if (isSane(warp)) warp else filled[sample]
+    }
+}
+
+/**
+ * The registration half of the camera loop (SampleRegistrar.swift's twin):
+ * each sample frame against the calibration frame, falling back to the last
+ * sample that registered. It needs only the previous result, not the pose
+ * samples, so the court finisher runs it on its own thread, ahead of the pose pass.
+ */
+class SampleRegistrar(val reference: CameraReference) {
+    private var lastGood: Pair<Homography, Features>? = null
+
+    /** The next sample frame's warp, in order (null = it failed). */
+    fun register(frame: GrayImage): Homography? {
+        var registration = reference.register(frame)
+        val good = lastGood
+        if (registration.warp == null && good != null) {
+            registration = reference.registerViaLastGood(registration.features, good.first, good.second)
+        }
+        registration.warp?.let { lastGood = Pair(it, registration.features) }
+        return registration.warp
     }
 }

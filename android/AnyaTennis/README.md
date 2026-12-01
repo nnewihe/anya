@@ -8,8 +8,23 @@ the same fixtures and tolerances. Published on Google Play as `com.build2launch.
 |---|---|---|
 | **`:engine`** | anya2 stages 5–8 (tracks → end signals → detectors → reel), batch and live. Pure Kotlin, no Android. | **done: matches Python main exactly; live equals batch** |
 | **`:perception`** | the pure half of Anya2Perception: decode, greyscale, letterbox, pose decode + NMS, the two passes, camera-track rules, perception log, live match analysis. Pure Kotlin. | **done: decode/grey/letterbox bit-exact with Python; live match = batch** |
-| `:app` perception runtime | LiteRT `PoseRunner`, OpenCV 4.12 `OpenCvOps` | next (waits on the TFLite pose export) |
-| `:app` | calibrate → record → live analysis → reel, gallery/share/YouTube | not started |
+| `:app` perception runtime | LiteRT `PoseRunner`, OpenCV 4.12 `OpenCvOps` | done |
+| `:app` | record (near pass live) → Stop → tap the court on a recorded frame → far pass + camera track (`CourtFinisher`) → reel, gallery/share/YouTube | built; emulator replay end to end |
+
+## Court after Stop
+
+As on iOS (see its README, "Court after Stop"), the four singles corners are tapped **after Stop**, on a frame of the recording: once the phone is up on a tripod or the fence its screen is out of reach.
+
+- **While recording:** the 4K master and a 960×540 near proxy. `AnalysisScheduler` runs the near pose pass live into `perception.log`. No far proxy is recorded, because the far band comes from the corners.
+- **After Stop:**
+  - The match waits for its court (`needsCourt`).
+  - `CourtTapScreen` shows a near-proxy frame from the middle of the match, with a slider to pick another. That frame becomes the camera track's reference.
+  - `CourtFinisher` then runs three threads that overlap:
+    - `anya.master`: decodes the master and converts only the band's rows of each pose-sample frame, with the BT.601 table (`MasterBandReader`);
+    - `anya.register`: registers camera samples with `SampleRegistrar`;
+    - the caller: runs `FarPass` and `LiveMatchAnalysis.replay`, writing `finish.log`.
+  - A kill resumes: `DeferredLog` merges the two logs. `deferredFarEqualsJoined` checks this on the corpus.
+- Matches from older builds have their corners already, so they skip the taps.
 
 ## `:engine`
 

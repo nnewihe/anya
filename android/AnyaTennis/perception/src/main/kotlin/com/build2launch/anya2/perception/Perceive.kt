@@ -95,13 +95,49 @@ interface PoseRunner {
     fun run(input: BgrImage): List<RawPoseMap>
 }
 
-/** Runs the two passes on decoded proxy frames. */
-class Perceiver(private val nearModel: PoseRunner, private val farModel: PoseRunner, val band: FarBand) {
-    val nearGeometry = LetterboxGeometry(Court.ANALYSIS_WIDTH, Court.ANALYSIS_HEIGHT, PerceiveRules.NEAR_IMGSZ)
-    val farGeometry = LetterboxGeometry(band.encodedWidth, band.encodedHeight, PerceiveRules.FAR_IMGSZ)
-    private val farToAnalysis = AnalysisMapping.of(band)
-    private val nearInput = BgrImage(nearGeometry.inputWidth, nearGeometry.inputHeight)
-    private val farInput = BgrImage(farGeometry.inputWidth, farGeometry.inputHeight)
+/** The near pass alone: needs no court, so it runs while recording. Not for two threads at once. */
+class NearPass(private val model: PoseRunner) {
+    val geometry = LetterboxGeometry(Court.ANALYSIS_WIDTH, Court.ANALYSIS_HEIGHT, PerceiveRules.NEAR_IMGSZ)
+    private val input = BgrImage(geometry.inputWidth, geometry.inputHeight)
+
+    /** `frame`: the 960x540 analysis frame. */
+    fun people(frame: BgrImage): PassRow = PassRow.of(decodePeople(model.run(letterbox(frame, geometry, out = input)), geometry))
+}
+
+/** The far pass alone: needs the far band, so it runs once the court is known. Not for two threads at once. */
+class FarPass(private val model: PoseRunner, val band: FarBand) {
+    val geometry = LetterboxGeometry(band.encodedWidth, band.encodedHeight, PerceiveRules.FAR_IMGSZ)
+    private val toAnalysis = AnalysisMapping.of(band)
+    private val input = BgrImage(geometry.inputWidth, geometry.inputHeight)
+
+    /**
+     * The even-aligned source crop that contains the band (a 4:2:0 frame can
+     * only be cut on whole chroma samples), and where the band sits inside it.
+     */
+    val alignedCrop: Pair<Region, Region>
+        get() {
+            val x = band.x1 and 1.inv()
+            val y = band.y1 and 1.inv()
+            val width = (band.x1 + band.encodedWidth - x + 1) and 1.inv()
+            val height = (band.y1 + band.encodedHeight - y + 1) and 1.inv()
+            return Pair(Region(x, y, width, height), Region(band.x1 - x, band.y1 - y, band.encodedWidth, band.encodedHeight))
+        }
+
+    /**
+     * `bandFrame`: the far band at native resolution (encoded size), or a
+     * larger crop of the source with the band at `region` (see alignedCrop).
+     */
+    fun people(bandFrame: BgrImage, region: Region = Region(0, 0, bandFrame.width, bandFrame.height)): PassRow =
+        PassRow.of(decodePeople(model.run(letterbox(bandFrame, geometry, region, out = input)), geometry),
+            band.height.toDouble(), toAnalysis)
+}
+
+/** Both passes on one sample (tests, the bench, logs from older builds). */
+class Perceiver(nearModel: PoseRunner, farModel: PoseRunner, val band: FarBand) {
+    private val nearPass = NearPass(nearModel)
+    private val farPass = FarPass(farModel, band)
+    val nearGeometry get() = nearPass.geometry
+    val farGeometry get() = farPass.geometry
 
     /** `nearFrame`: the 960x540 frame. `farBandFrame`: the far band at native resolution (encoded size). */
     fun perceive(nearFrame: BgrImage, farBandFrame: BgrImage): PerceivedSample =
@@ -109,13 +145,10 @@ class Perceiver(private val nearModel: PoseRunner, private val farModel: PoseRun
 
     /**
      * The two passes on their own. They share nothing (each has its model and
-     * input buffer), so the app runs them on two threads at once; one pass must
-     * not be run from two threads at once.
+     * input buffer), so they can run on two threads at once; one pass must not
+     * be run from two threads at once.
      */
-    fun near(nearFrame: BgrImage): PassRow =
-        PassRow.of(decodePeople(nearModel.run(letterbox(nearFrame, nearGeometry, out = nearInput)), nearGeometry))
+    fun near(nearFrame: BgrImage): PassRow = nearPass.people(nearFrame)
 
-    fun far(farBandFrame: BgrImage): PassRow =
-        PassRow.of(decodePeople(farModel.run(letterbox(farBandFrame, farGeometry, out = farInput)), farGeometry),
-            band.height.toDouble(), farToAnalysis)
+    fun far(farBandFrame: BgrImage): PassRow = farPass.people(farBandFrame)
 }

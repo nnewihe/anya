@@ -59,6 +59,22 @@ class PerceptionLog(val file: File) {
         return offset.toLong()
     }
 
+    /** The whole entries in order, one at a time (for walking two logs together). */
+    fun reader(): Iterator<LoggedSample> {
+        val bytes = ByteBuffer.wrap(if (file.exists()) file.readBytes() else ByteArray(0)).order(ByteOrder.LITTLE_ENDIAN)
+        return object : Iterator<LoggedSample> {
+            private var offset = 0
+            private var next = decode(bytes, 0)
+            override fun hasNext() = next != null
+            override fun next(): LoggedSample {
+                val (sample, length) = next ?: throw NoSuchElementException()
+                offset += length
+                next = decode(bytes, offset)
+                return sample
+            }
+        }
+    }
+
     /** Append entries; `sync` also forces them to disk (once per segment, not per sample). */
     fun append(samples: List<LoggedSample>, sync: Boolean = true) {
         val stream = output ?: run {
@@ -129,6 +145,36 @@ class PerceptionLog(val file: File) {
                 }
             }
             return Pair(LoggedSample(frame, camera, PerceivedSample(rows[0], rows[1])), offset - start)
+        }
+    }
+}
+
+/**
+ * A court tapped after Stop (DeferredLog in PerceptionLog.swift). While
+ * recording, only the near pass runs: `near` has one entry per pose sample with
+ * near people only. After the taps, the finisher writes `finish`: the same
+ * samples in order with far people and the camera registration (near empty).
+ * Together they are what a live run with the court known from the start would
+ * have logged.
+ */
+object DeferredLog {
+    /**
+     * Every sample `finish` covers, merged with its near entry, in order. Stops at
+     * the first `finish` entry with no near entry (a damaged log is not trusted past it).
+     */
+    fun readEach(near: PerceptionLog, finish: PerceptionLog, body: (LoggedSample) -> Unit) {
+        val nearEntries = near.reader()
+        val finishEntries = finish.reader()
+        var nearEntry = if (nearEntries.hasNext()) nearEntries.next() else null
+        while (finishEntries.hasNext()) {
+            val f = finishEntries.next()
+            while (nearEntry != null && nearEntry.sourceFrame < f.sourceFrame) {
+                nearEntry = if (nearEntries.hasNext()) nearEntries.next() else null
+            }
+            val n = nearEntry ?: return
+            if (n.sourceFrame != f.sourceFrame) return
+            body(LoggedSample(f.sourceFrame, f.camera, PerceivedSample(n.perceived.near, f.perceived.far)))
+            nearEntry = if (nearEntries.hasNext()) nearEntries.next() else null
         }
     }
 }

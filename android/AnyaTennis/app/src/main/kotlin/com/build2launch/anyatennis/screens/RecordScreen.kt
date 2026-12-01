@@ -70,14 +70,6 @@ fun RecordScreen(model: AppModel) {
 
     Box(Modifier.fillMaxSize().background(Color.Black).onSizeChanged { size = it }) {
         CameraPreview(model.pipeline)
-        // The tapped court over the preview, so a moved camera is obvious.
-        val corners = controller?.manifest?.courtCorners.orEmpty()
-        Canvas(Modifier.fillMaxSize()) {
-            if (corners.size != 4) return@Canvas
-            val points = corners.map { mapping.toView(it.x, it.y) }
-            drawPath(Path().apply { moveTo(points[0].x, points[0].y); points.drop(1).forEach { lineTo(it.x, it.y) }; close() },
-                Theme.court.copy(alpha = 0.6f), style = Stroke(width = 1.5.dp.toPx()))
-        }
         Row(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
             Column(Modifier.fillMaxHeight()) {
                 tick.let { _ -> StatusBar(model) }
@@ -90,8 +82,8 @@ fun RecordScreen(model: AppModel) {
     if (confirmStop) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text("Stop recording and make the reel?") },
-            confirmButton = { TextButton(onClick = { confirmStop = false; model.stop() }) { Text("Stop and make the reel", color = Theme.record) } },
+            title = { Text("Stop recording?") },
+            confirmButton = { TextButton(onClick = { confirmStop = false; model.stop() }) { Text("Stop and tap the court", color = Theme.record) } },
             dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Keep recording") } },
             containerColor = Theme.cardRaised,
         )
@@ -114,7 +106,7 @@ private fun StatusBar(model: AppModel) {
         Row(Modifier.glass(CircleShape).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             StatusLabel(Icons.Filled.GraphicEq, "analysis ${behind.toInt()} s behind")
-            StatusLabel(Icons.Filled.SportsTennis, "near ${status?.nearPlayers ?: 0} · far ${status?.farPlayers ?: 0}")
+            StatusLabel(Icons.Filled.SportsTennis, "near players ${status?.nearPlayers ?: 0}")
             if (status?.pausedForHeat == true) StatusLabel(Icons.Filled.Thermostat, "phone hot: analysis paused", Theme.warning)
             if (freeGB < 15) StatusLabel(Icons.Filled.Storage, "${freeGB.toInt()} GB left", Theme.warning)
         }
@@ -152,7 +144,7 @@ fun PausedScreen(model: AppModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrimaryButton("Resume recording", { model.current?.manifest?.let { model.resume(it) } },
                     icon = Icons.Filled.FiberManualRecord, tint = Theme.record, large = true)
-                SecondaryButton("Finish the match", { model.current?.manifest?.let { model.finish(it) } })
+                SecondaryButton("Stop and tap the court", { model.current?.manifest?.let { model.finish(it) } })
             }
         }
     }

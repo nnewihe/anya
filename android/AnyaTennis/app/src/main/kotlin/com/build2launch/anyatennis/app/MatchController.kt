@@ -1,11 +1,15 @@
-// MatchController.kt -- one match from calibration to reel (MatchController.swift's
-// twin). Owns the recorders and the analysis while the match is open, keeps the
-// manifest saved at every step, and publishes what the screens show.
+// MatchController.kt -- one match from the first frame to the reel
+// (MatchController.swift's twin). Owns the recorders and the analysis while the
+// match is open, keeps the manifest saved at every step, and publishes what the
+// screens show.
 //
-//   create(corners)      save the calibration frame, compute the far band
-//   startRecording()     begin a part (the first, or after an interruption)
+//   create()             a new match: no court yet
+//   startRecording()     begin a part (the first, or after an interruption);
+//                        the near pose pass runs live (AnalysisScheduler)
 //   pauseRecording()     end the part (camera taken, a writer failed)
-//   stop()               end the part, finish analysis, cut the reel
+//   stop()               end the part; the match then needs its court
+//   setCourt(...)        the four corners, tapped on a recorded frame
+//   finish()             the far pass + camera track (CourtFinisher), the reel
 //
 // The frame thread only touches the recorders; manifest changes happen on the
 // main thread.
@@ -25,9 +29,11 @@ import com.build2launch.anya2.engine.Homography
 import com.build2launch.anya2.engine.Point2
 import com.build2launch.anya2.perception.BgrImage
 import com.build2launch.anya2.perception.CameraRules
+import com.build2launch.anya2.perception.NoFeaturesInCalibrationFrame
 import com.build2launch.anya2.perception.PerceiveRules
 import com.build2launch.anyatennis.BuildConfig
 import com.build2launch.anyatennis.analysis.AnalysisScheduler
+import com.build2launch.anyatennis.analysis.CourtFinisher
 import com.build2launch.anyatennis.capture.FramePipeline
 import com.build2launch.anyatennis.capture.MasterRecorder
 import com.build2launch.anyatennis.capture.PartRecorder
@@ -56,6 +62,8 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
     var recordingSince by mutableStateOf<Long?>(null)
         private set
     var finishingStep by mutableStateOf("")
+        private set
+    var finishProgress by mutableStateOf<CourtFinisher.Progress?>(null)
         private set
     var error by mutableStateOf<String?>(null)
 
@@ -95,12 +103,10 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
         val cameraStep = CameraRules.sampleStep(m.sourceFPS)
         val firstFrame = nextPartStart(m.parts, cameraStep * stride / gcd(cameraStep, stride))
         val file = MatchManifest.partFile(m.parts.size + 1)
-        val band = farBand(m)
         val part = withContext(Dispatchers.IO) {
             val master = MasterRecorder(MatchStore.file(file, m.id), m.sourceWidth, m.sourceHeight, m.sourceFPS,
                 withAudio, cameraClockIsBoottime)
             val proxies = ProxyRecorder(MatchStore.folder(m.id),
-                ProxyRecorder.BandRect(band.x1, band.y1, band.encodedWidth, band.encodedHeight),
                 m.sourceFPS, stride, firstFrame, (m.segments.maxOfOrNull { it.index } ?: 0) + 1,
             ) { segment -> main.launch { segmentFinished(segment) } }
             PartRecorder(master, proxies, firstFrame) { problem -> main.launch { recordingFailed(problem) } }
@@ -127,19 +133,67 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
         if (manifest.state == MatchManifest.State.recording) update { it.copy(state = MatchManifest.State.paused) }
     }
 
-    /** Stop for good: finish analysis, then cut the reel. */
+    /**
+     * Stop for good. A match whose court is known goes on to `finish()`;
+     * otherwise it waits for the corners (`needsCourt`).
+     */
     suspend fun stop() {
         endPart()
-        update { it.copy(state = MatchManifest.State.finishing) }
-        finish()
+        update { it.copy(state = if (it.hasCourt) MatchManifest.State.finishing else MatchManifest.State.needsCourt) }
+        // The near pass catches up meanwhile, so finishing has less to do.
+        runCatching { analysisScheduler() }.onSuccess { main.launch { it.drain() } }
     }
 
-    /** Analysis + reel for a stopped match (also retries a failed finish). */
+    /**
+     * The four corners (analysis px: near-left, near-right, far-right, far-left),
+     * tapped on `frame` -- the 960x540 analysis frame of pose sample `sample`,
+     * decoded from the near proxy. It becomes the camera track's reference, so it
+     * must be a frame of this recording.
+     */
+    fun setCourt(corners: List<Point2>, frame: BgrImage, sample: Int) {
+        val band = FarBand.from(Homography.fromCourtCorners(corners), manifest.sourceWidth, manifest.sourceHeight)
+        if (band.width <= 32 || band.height <= 32) {
+            throw SetupError("Those corners put the far baseline outside the picture. Check the far corners and try again.")
+        }
+        CalibrationFrame.save(frame, manifest.id)
+        CourtFinisher.reset(manifest.id)
+        update {
+            it.copy(courtCorners = corners.map { c -> MatchManifest.Point(c.x, c.y) },
+                band = MatchManifest.Band(band.x1, band.y1, band.x2, band.y2), calibrationSample = sample,
+                state = MatchManifest.State.finishing, lastError = null)
+        }
+    }
+
+    /**
+     * Everything that needs the court, then the reel (also resumes a finish the
+     * app was closed during, or retries a failed one).
+     */
     suspend fun finish() {
+        if (!manifest.hasCourt) {
+            update { it.copy(state = MatchManifest.State.needsCourt) }
+            return
+        }
+        update { it.copy(state = MatchManifest.State.finishing) }
         try {
             finishingStep = "Analysing the last of the recording…"
             val scheduler = analysisScheduler()
-            val result = scheduler.finish(manifest.segments)
+            scheduler.finish(manifest.segments, manifest.totalFrames)
+            finishingStep = "Finding the far player…"
+            val snapshot = manifest
+            val finisher = try {
+                withContext(Dispatchers.Default) { CourtFinisher(context, snapshot) }
+            } catch (failure: NoFeaturesInCalibrationFrame) {
+                // The tapped frame can't anchor the camera track: tap again on another.
+                val message = "That frame can't anchor the court (too dark or blurred). Pick another frame and tap the corners again."
+                update { it.copy(courtCorners = null, band = null, state = MatchManifest.State.needsCourt, lastError = message) }
+                finishingStep = ""
+                error = message
+                return
+            }
+            val result = withContext(Dispatchers.Default) {
+                finisher.run { progress -> main.launch { finishProgress = progress } }
+            }
+            finishProgress = null
             finishingStep = "Cutting the reel…"
             val segments = result.reel.segments.map { Pair(it.start, it.stop) }
             if (segments.isEmpty()) {
@@ -162,6 +216,7 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
             if (!BuildConfig.DEBUG) withContext(Dispatchers.IO) { File(MatchStore.folder(m.id), "proxies").deleteRecursively() }
         } catch (failure: Throwable) {
             Log.e(TAG, "finish failed", failure)
+            finishProgress = null
             update { it.copy(state = MatchManifest.State.failed, lastError = failure.message ?: "Making the reel failed.") }
             error = failure.message
         }
@@ -233,23 +288,12 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
     companion object {
         private const val TAG = "AnyaMatch"
 
-        fun farBand(m: MatchManifest) = FarBand(m.band.x1, m.band.y1, m.band.x2, m.band.y2,
-            m.sourceWidth.toDouble() / Court.ANALYSIS_WIDTH, m.sourceHeight.toDouble() / Court.ANALYSIS_HEIGHT)
-
-        /** Create the match from the four tapped corners (analysis px) and the 960x540 frame they were tapped on. */
-        fun create(corners: List<Point2>, calibrationFrame: BgrImage, context: Context,
-                   sourceWidth: Int, sourceHeight: Int, sourceFPS: Double): MatchController {
-            val band = FarBand.from(Homography.fromCourtCorners(corners), sourceWidth, sourceHeight)
-            if (band.width <= 32 || band.height <= 32) {
-                throw SetupError("The far baseline isn't in the picture. Aim the camera so the whole court shows.")
-            }
+        /** A new match. The court is tapped after Stop, on a recorded frame. */
+        fun create(context: Context, sourceWidth: Int, sourceHeight: Int, sourceFPS: Double): MatchController {
             val manifest = MatchManifest(
-                id = UUID.randomUUID().toString(), createdAt = Instant.now().toString(), state = MatchManifest.State.calibrated,
-                sourceWidth = sourceWidth, sourceHeight = sourceHeight, sourceFPS = sourceFPS,
-                courtCorners = corners.map { MatchManifest.Point(it.x, it.y) },
-                band = MatchManifest.Band(band.x1, band.y1, band.x2, band.y2))
+                id = UUID.randomUUID().toString(), createdAt = Instant.now().toString(), state = MatchManifest.State.paused,
+                sourceWidth = sourceWidth, sourceHeight = sourceHeight, sourceFPS = sourceFPS)
             MatchStore.create(manifest)
-            CalibrationFrame.save(calibrationFrame, manifest.id)
             return MatchController(manifest, context)
         }
 
@@ -281,10 +325,10 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
                 m = m.copy(state = MatchManifest.State.paused)
             } else {
                 m = m.copy(state = MatchManifest.State.failed,
-                    lastError = "The app closed while the reel was being made. Tap Finish to try again.")
+                    lastError = "The app closed while the reel was being made. Tap Finish to carry on from where it stopped.")
             }
             // Proxy files of a segment that never finished are unreadable; drop them.
-            val known = m.segments.flatMap { listOf(it.nearFile, it.farFile) }.toSet()
+            val known = m.segments.flatMap { listOfNotNull(it.nearFile, it.farFile) }.toSet()
             File(MatchStore.folder(m.id), "proxies").listFiles()?.forEach { file ->
                 if ("proxies/${file.name}" !in known) file.delete()
             }
