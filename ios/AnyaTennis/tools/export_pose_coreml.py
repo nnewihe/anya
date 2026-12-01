@@ -16,8 +16,13 @@ the input size, and a traced graph would freeze that grid at ONE size. The
 app decodes in Swift (PoseModel.swift) -- the same arithmetic as
 `decode()` below -- so one model serves every input shape.
 
-Input: an RGB image scaled by 1/255, at one of a set of ENUMERATED shapes
-(flexible ranges fall off the Neural Engine):
+Input: an RGB image (0..255) at one of a set of ENUMERATED shapes (flexible
+ranges fall off the Neural Engine). The 1/255 scaling is the network's FIRST
+op, not the ImageType's `scale`: a `scale` compiles to a CPU mul + cast ahead
+of the Neural Engine segment, and on macOS 27.2.1 libBNNS traps (SIGTRAP)
+running that CPU segment, so every Neural Engine prediction crashed. Inside
+the network the mul runs on the Neural Engine after the input cast, and no
+CPU segment is left (README, "Neural Engine crash on OS 27"). Shapes:
     640 x 384          the near pass (a 960x540 frame letterboxed like Ultralytics)
     960 x H, H = 96..960 step 32   the far pass (the far band, letterboxed)
 
@@ -59,7 +64,7 @@ IOU = 0.70
 
 
 def raw_head_model():
-    """The pose network with its head returning the three raw maps."""
+    """The pose network, input 0..255, with its head returning the three raw maps."""
     import torch
     from ultralytics import YOLO
     model = YOLO(WEIGHTS).model.eval().float()
@@ -70,7 +75,21 @@ def raw_head_model():
         return [torch.cat((head.cv2[i](features[i]), head.cv3[i](features[i]), head.cv4[i](features[i])), 1)
                 for i in range(head.nl)]
     head.forward = raw_maps
-    return model
+    return scaled_input(model)
+
+
+def scaled_input(model):
+    """Pixels 0..255 -> 0..1 as the graph's first op (see "Input" above for why)."""
+    import torch
+
+    class Scaled(torch.nn.Module):
+        def __init__(self, inner):
+            super().__init__()
+            self.inner = inner
+
+        def forward(self, x):
+            return self.inner(x * (1 / 255.0))
+    return Scaled(model).eval()
 
 
 def convert(precision="fp16"):
@@ -83,7 +102,7 @@ def convert(precision="fp16"):
     mlmodel = ct.convert(
         traced,
         inputs=[ct.ImageType(name="image", shape=ct.EnumeratedShapes(shapes=shapes, default=shapes[0]),
-                             scale=1 / 255.0, color_layout=ct.colorlayout.RGB)],
+                             color_layout=ct.colorlayout.RGB)],   # NO scale: see "Input"
         outputs=[ct.TensorType(name=f"p{s}") for s in STRIDES],
         minimum_deployment_target=ct.target.iOS16,   # iPhone X (A11) tops out at iOS 16
         compute_precision=ct.precision.FLOAT16 if precision == "fp16" else ct.precision.FLOAT32,
