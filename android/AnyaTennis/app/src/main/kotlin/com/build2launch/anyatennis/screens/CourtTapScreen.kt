@@ -160,30 +160,31 @@ fun CourtTapScreen(model: AppModel) {
             Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
                 CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.showMatches() }
                 Spacer(Modifier.weight(1f))
-                Column(
-                    Modifier.glass(RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        if (corners.size < 4) "Tap the ${NAMES[corners.size]} corner of the singles court"
-                        else "Drag a corner to adjust, then make the reel",
-                        fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (i in 0 until 4) {
-                            val width by animateDpAsState(if (i == corners.size) 22.dp else 12.dp, spring(), label = "pill")
-                            Box(Modifier.width(width).height(6.dp)
-                                .background(if (i < corners.size) Theme.court else Color.White.copy(alpha = 0.25f), CircleShape))
-                        }
-                    }
-                    if (manifest?.state == MatchManifest.State.needsCourt) manifest.lastError?.let {
-                        Text(it, color = Theme.warning, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
-                    }
-                }
-                Spacer(Modifier.weight(1f))
                 CircleIconButton(Icons.Filled.Refresh, "Start over", onClick = { corners.clear() }, enabled = corners.isNotEmpty())
             }
             Spacer(Modifier.weight(1f))
+            // Low on the screen: the far corners are near the top of a typical frame.
+            Column(
+                Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp)
+                    .glass(RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    if (corners.size < 4) "Tap the ${NAMES[corners.size]} corner of the singles court"
+                    else "Drag a corner to adjust, then make the reel",
+                    fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (i in 0 until 4) {
+                        val width by animateDpAsState(if (i == corners.size) 22.dp else 12.dp, spring(), label = "pill")
+                        Box(Modifier.width(width).height(6.dp)
+                            .background(if (i < corners.size) Theme.court else Color.White.copy(alpha = 0.25f), CircleShape))
+                    }
+                }
+                if (manifest?.state == MatchManifest.State.needsCourt) manifest.lastError?.let {
+                    Text(it, color = Theme.warning, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (segments.size > 1 && manifest != null) {
                     Row(Modifier.widthIn(max = 460.dp).weight(1f, fill = false).glass(CircleShape).padding(horizontal = 16.dp, vertical = 4.dp),

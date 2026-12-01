@@ -2,8 +2,6 @@
 // and the two ways in, "Start a match" and "My matches".
 package com.build2launch.anyatennis.screens
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,15 +29,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.build2launch.anyatennis.R
 import com.build2launch.anyatennis.app.AppModel
 import com.build2launch.anyatennis.storage.MatchManifest
 
@@ -55,8 +51,6 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
         val height = maxHeight
-        // 270 dp as on iOS, smaller on short screens so the top bar and the banner still fit.
-        val posterHeight = minOf(270.dp, height * 0.5f)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)
                 .heightIn(min = height - 32.dp),
@@ -69,15 +63,15 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
                 SecondaryButton(if (finished == 0) "My matches" else "My matches · $finished", { model.showMatches() },
                     icon = Icons.Outlined.VideoLibrary)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("CUT THE DEAD TIME. SEE THE ACTION.", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.6.sp, color = Theme.accent)
+                        letterSpacing = 1.6.sp, color = Theme.accent, textAlign = TextAlign.Center)
                     Text(buildAnnotatedString {
                         append("Watch your match in minutes, ")
                         withStyle(SpanStyle(color = Theme.accent)) { append("not hours.") }
-                    }, style = Theme.display(38, FontWeight.Black))
+                    }, style = Theme.display(38, FontWeight.Black), textAlign = TextAlign.Center)
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         PrimaryButton("Start a match", { requestPermissions { model.newMatch() } },
@@ -85,11 +79,7 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
                         SecondaryButton("My matches", { model.showMatches() })
                     }
                 }
-                // The anyatennis.com poster, at its 2:3.
-                Image(painterResource(R.drawable.poster), null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(posterHeight * 2 / 3, posterHeight).clip(Theme.cardShape).border(1.dp, Theme.stroke, Theme.cardShape))
-            }
-            if (unfinished > 0) InterruptedBanner(unfinished, waitingForCourt) { model.showMatches() }
+                if (unfinished > 0) InterruptedBanner(unfinished, waitingForCourt) { model.showMatches() }
             }
             Spacer(Modifier.size(0.dp))
         }
