@@ -34,6 +34,9 @@ public struct DetectedPerson {
 
 public final class PoseModel {
     private let model: MLModel
+    /// Set until this instance's first prediction when it may run on the
+    /// Neural Engine: that prediction runs under the guard's marker.
+    private var firstPredictionGuard: NeuralEngineGuard?
 
     /// `computeUnits`: nil (the default) runs on this device's fastest
     /// hardware (ComputeProfile.current); .cpuOnly is the deterministic
@@ -45,11 +48,16 @@ public final class PoseModel {
         configuration.computeUnits = .cpuOnly   // the simulator has no Neural Engine
         #endif
         model = try MLModel(contentsOf: compiledModelURL, configuration: configuration)
+        if ComputeProfile.usesNeuralEngine(configuration.computeUnits) { firstPredictionGuard = .shared }
     }
 
     /// An explicit configuration, used as given (benchmarks: anya2-bench).
-    public init(compiledModelURL: URL, configuration: MLModelConfiguration) throws {
+    /// `neuralEngineGuard`: run the first prediction under this guard's
+    /// marker (anya2-bench --ane-guard); nil, the default, runs unguarded.
+    public init(compiledModelURL: URL, configuration: MLModelConfiguration,
+                neuralEngineGuard: NeuralEngineGuard? = nil) throws {
         model = try MLModel(contentsOf: compiledModelURL, configuration: configuration)
+        firstPredictionGuard = neuralEngineGuard
     }
 
     /// Compile an .mlpackage at runtime (tests and tools; the app bundles a compiled model).
@@ -60,7 +68,13 @@ public final class PoseModel {
     /// People in a letterboxed frame, mapped back to the SOURCE frame's pixels.
     public func people(in letterboxed: CVPixelBuffer, geometry: LetterboxGeometry) throws -> [DetectedPerson] {
         let input = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: letterboxed)])
-        let output = try model.prediction(from: input)
+        let output: MLFeatureProvider
+        if let neuralEngineGuard = firstPredictionGuard {
+            firstPredictionGuard = nil
+            output = try neuralEngineGuard.firstPrediction { try model.prediction(from: input) }
+        } else {
+            output = try model.prediction(from: input)
+        }
         var candidates: [DetectedPerson] = []
         for stride in PoseModelRules.STRIDES {
             guard let map = output.featureValue(for: "p\(stride)")?.multiArrayValue else { continue }

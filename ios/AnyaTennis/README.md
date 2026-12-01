@@ -26,6 +26,7 @@ Pose runs wherever is fastest on the phone. `ComputeProfile` (in `Anya2Perceptio
 | A12 and later on iOS 17+ | `MLModel.availableComputeDevices` lists the Neural Engine | Neural Engine (`.all`; Core ML spills unsupported ops to GPU/CPU) | 17.4+: `reshapeFrequency .infrequent` |
 | A12 and later on iOS 16 | Metal GPU family `apple5` | Neural Engine (`.all`) | none on iOS 16 |
 | iPhone X / 8 (A11) | not `apple5` | GPU (`.cpuAndGPU`): A11 has a Neural Engine, but Core ML can't use it | none on iOS 16 |
+| Neural Engine crashed under this OS build | `NeuralEngineGuard` marker left by a dead launch | GPU (`.cpuAndGPU`) until the OS updates | as above |
 | Simulator | | CPU | |
 
 **Benchmark** (`anya2-bench`, M4 MacBook Pro on battery, macOS 15.6.1). The input is 240 samples from an app-recorded 4K match, with a 1152×320 far band. Each figure is the second of two runs and covers both passes: letterbox, pose, decode and NMS. Decoding the proxies adds 0.96 ms per sample on every configuration. Hint levels stand in for iOS versions on the same hardware.
@@ -46,6 +47,50 @@ A phone is slower than the M4. On an A11's GPU, expect analysis to fall further 
 Rerun the benchmark with `swift build -c release --product anya2-bench`, then `.build/release/anya2-bench MATCH_DIR PoseModel.mlpackage [SEGMENTS] [ROUNDS]`. MATCH_DIR is an app match folder with `manifest.json` and `proxies/`.
 
 To time the options on a phone, Debug builds accept `-AnyaComputeUnits cpu|gpu|ane|all` as a launch argument. `anya2-perceive` takes the same words, or `auto`, as its 7th argument.
+
+### Neural Engine crash on OS 27
+
+**What happened.** On macOS 27.2.1 (M4), the first Neural Engine prediction of the pose model up to build 0.1.0 (2) killed the process. Core ML didn't throw an error: it was a SIGTRAP in libBNNS under `E5RT::Ops::BnnsCpuInferenceOperation::ExecuteSync`. It crashed on `.cpuAndNeuralEngine` and `.all`, at every input shape (640×384, 960×192/288/480), and with or without `reshapeFrequency .infrequent`. CPU and GPU ran fine.
+
+**Cause: the image input's `scale`.** The export had `ct.ImageType(scale=1/255)`. `MLComputePlan` shows Core ML compiling that into two CPU ops, `mul` (×1/255) and `cast` to fp16. They run ahead of the 170 Neural Engine ops, and libBNNS traps executing that CPU segment. The pose network has nothing to do with it:
+
+| Model (all fp16, ImageType input) | Neural Engine on macOS 27.2.1 |
+|---|---|
+| shipped pose model, spec 7 (iOS 16 target) | crash |
+| same, re-exported for iOS 17 or iOS 18 | crash |
+| one 3×3 conv, `scale=1/255` | crash |
+| one 3×3 conv, no `scale` | runs |
+| pose model, ×1/255 moved inside the network, no `scale` | runs |
+
+**Fix.** `tools/export_pose_coreml.py` now multiplies by 1/255 as the network's first op, and the `ImageType` has no `scale`. The mul then runs on the Neural Engine after the input cast, so no CPU segment is left. The app's input doesn't change (BGRA 0..255). Same weights; checks on the re-export:
+
+- fp32 gate against Ultralytics: IoU 1.000, conf 0.000, 0.55 px. Identical to before.
+- fp16 with the Neural Engine allowed: 0.963 / 0.036 / 9.6 px. Identical to before.
+- `PoseModelTests` gate: passes.
+- `anya2-bench`: all 12 configurations run. Neural Engine is about 7 ms/sample, GPU about 14 ms (M4, macOS 27.2.1, 2 segments).
+- Not done: the corpus wasn't re-scored against ground truth. Outputs differ from the old export by fp16 rounding only.
+- The re-export used coremltools 9.0 with torch 2.11 (the pinned torch 2.7 env no longer exists).
+
+**Safety net for faults we don't know about yet.** A SIGTRAP can't be caught at the first prediction, so `NeuralEngineGuard` works across launches:
+
+1. Before each model instance's first Neural Engine prediction, it writes a marker file (OS build + pid) to Application Support/AnyaComputeGuard.
+2. When the prediction returns or throws, it deletes the marker.
+3. If a later launch finds a marker from another process under the same OS build, `ComputeProfile` picks the GPU.
+
+The block is keyed by the OS build, so an OS update tries the Neural Engine again. The user sees one crash, not one per analysis. To see it work on a real crash:
+
+```bash
+anya2-bench --ane-guard MODEL.mlpackage
+```
+
+It makes the first `.all` prediction in a child process, then shows the profile the next launch would pick. With the pre-fix model on macOS 27.2.1 the child crashes (signal 5) and the profile falls back to the GPU. With the fixed model it keeps the Neural Engine. `NeuralEngineGuardTests` cover the marker logic.
+
+**Which OS versions are affected.**
+
+- macOS 27.2.1 (26B131): confirmed.
+- iOS 27: **untested**. No iOS 27 device was available, and the simulator has no Neural Engine (the app runs pose on the CPU there). libBNNS and Core ML's E5 runtime are shared across Apple's OS family, so assume iOS 27 phones on A12+ would crash with the build 0.1.0 (2) model. That build is on TestFlight; the fix needs a new build.
+- macOS 15.6.1: the same model ran on the Neural Engine (the benchmark above).
+- iOS 16–18 / iPhones generally: not checked.
 
 ## The app (`AnyaTennis/`)
 

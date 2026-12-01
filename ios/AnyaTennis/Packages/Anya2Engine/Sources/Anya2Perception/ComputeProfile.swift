@@ -11,6 +11,10 @@
 //   no usable Neural Engine       .cpuAndGPU. The iPhone X / 8 (A11) have a
 //                                 Neural Engine, but Core ML can't use it, so
 //                                 the GPU is their fastest option
+//   Neural Engine blocked         .cpuAndGPU: a first Neural Engine prediction
+//                                 under this OS build killed the app
+//                                 (NeuralEngineGuard), so the GPU until the OS
+//                                 updates
 //
 // How "usable" is decided:
 //   iOS 17+ / macOS 14+   MLModel.availableComputeDevices lists .neuralEngine
@@ -83,23 +87,41 @@ public struct ComputeProfile: CustomStringConvertible {
 
     // ── detection ─────────────────────────────────────────────────────────
 
-    static func detect() -> ComputeProfile {
+    /// What this device should run on; `neuralEngineGuard` says whether the
+    /// Neural Engine has crashed under this OS build.
+    public static func detect(neuralEngineGuard: NeuralEngineGuard = .shared) -> ComputeProfile {
         #if targetEnvironment(simulator)
         return ComputeProfile(hardware: .cpu, computeUnits: .cpuOnly, reason: "simulator")
         #else
         #if DEBUG
         if let forced = forcedProfile() { return forced }
         #endif
-        switch neuralEngineUsable() {
-        case (true, let how):
-            return ComputeProfile(hardware: .neuralEngine, computeUnits: .all, reason: how)
-        case (false, let how):
-            if MTLCreateSystemDefaultDevice() != nil {
-                return ComputeProfile(hardware: .gpu, computeUnits: .cpuAndGPU, reason: how)
-            }
-            return ComputeProfile(hardware: .cpu, computeUnits: .cpuOnly, reason: how + ", no Metal GPU")
-        }
+        let neuralEngine = neuralEngineUsable()
+        return choose(neuralEngine: neuralEngine,
+                      neuralEngineBlocked: neuralEngine.0 && neuralEngineGuard.isBlocked,
+                      hasMetalGPU: MTLCreateSystemDefaultDevice() != nil)
         #endif
+    }
+
+    /// The decision itself, from what was detected.
+    static func choose(neuralEngine: (usable: Bool, how: String), neuralEngineBlocked: Bool,
+                       hasMetalGPU: Bool) -> ComputeProfile {
+        var how = neuralEngine.how
+        if neuralEngine.usable && !neuralEngineBlocked {
+            return ComputeProfile(hardware: .neuralEngine, computeUnits: .all, reason: how)
+        }
+        if neuralEngine.usable {
+            how += ", but its first prediction crashed under this OS build: GPU until the OS updates"
+        }
+        if hasMetalGPU {
+            return ComputeProfile(hardware: .gpu, computeUnits: .cpuAndGPU, reason: how)
+        }
+        return ComputeProfile(hardware: .cpu, computeUnits: .cpuOnly, reason: how + ", no Metal GPU")
+    }
+
+    /// Whether these compute units let Core ML use the Neural Engine.
+    static func usesNeuralEngine(_ computeUnits: MLComputeUnits) -> Bool {
+        computeUnits == .all || computeUnits == .cpuAndNeuralEngine
     }
 
     /// Whether Core ML can run third-party models on this device's Neural Engine, and how that was decided.
