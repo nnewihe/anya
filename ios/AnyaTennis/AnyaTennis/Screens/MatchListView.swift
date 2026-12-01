@@ -11,7 +11,8 @@ struct RootView: View {
             switch model.screen {
             case .home: HomeView()
             case .list: MatchListView()
-            case .calibrate: CalibrateView()
+            case .setup: SetupView()
+            case .court: CourtTapView()
             case .record: RecordView()
             case .paused: PausedView()
             case .finish: FinishView()
@@ -33,7 +34,7 @@ struct MatchListView: View {
 
     private var finished: [MatchManifest] { model.matches.filter { $0.state == .finished } }
     private var unfinished: [MatchManifest] {
-        model.matches.filter { [.calibrated, .paused, .recording, .failed, .finishing].contains($0.state) }
+        model.matches.filter { [.calibrated, .paused, .recording, .needsCourt, .failed, .finishing].contains($0.state) }
     }
 
     var body: some View {
@@ -42,7 +43,7 @@ struct MatchListView: View {
                 header
                 if !unfinished.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        SectionLabel("Interrupted")
+                        SectionLabel("To finish")
                         ForEach(unfinished) { InterruptedCard(match: $0, onDelete: { deleting = $0 }) }
                     }
                 }
@@ -156,23 +157,35 @@ private struct InterruptedCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(match.displayTitle).font(.headline)
-                Text(match.lastError ?? (match.parts.isEmpty ? "Calibrated, not recorded yet."
-                                         : "Recording stopped unexpectedly. What's recorded is safe."))
+                Text(Self.message(match))
                     .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
             HStack(spacing: 10) {
-                if match.state == .paused || match.state == .calibrated {
-                    Button(match.parts.isEmpty ? "Record" : "Resume") { Task { await model.resume(match) } }
-                        .buttonStyle(.primary(Theme.record))
-                }
-                if !match.parts.isEmpty {
-                    Button("Finish") { Task { await model.finish(match) } }.buttonStyle(.secondary)
+                if match.state == .needsCourt {
+                    Button { Task { await model.finish(match) } } label: { Label("Tap the court", systemImage: "hand.tap") }
+                        .buttonStyle(.primary(Theme.accent))
+                } else {
+                    if match.state == .paused || match.state == .calibrated {
+                        Button(match.parts.isEmpty ? "Record" : "Resume") { Task { await model.resume(match) } }
+                            .buttonStyle(.primary(Theme.record))
+                    }
+                    if !match.parts.isEmpty {
+                        Button("Finish") { Task { await model.finish(match) } }.buttonStyle(.secondary)
+                    }
                 }
                 Button { onDelete(match) } label: { Image(systemName: "trash") }
                     .buttonStyle(SecondaryButtonStyle(tint: .red))
             }
         }
-        .card(padding: 14, fill: Theme.warning.opacity(0.10))
+        .card(padding: 14, fill: (match.state == .needsCourt ? Theme.accent : Theme.warning).opacity(0.10))
+    }
+
+    static func message(_ match: MatchManifest) -> String {
+        if match.state == .needsCourt {
+            return match.lastError ?? "Recorded. Tap the four corners of the court to make the reel."
+        }
+        return match.lastError ?? (match.parts.isEmpty ? "Not recorded yet."
+                                   : "Recording stopped unexpectedly. What's recorded is safe.")
     }
 }

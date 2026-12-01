@@ -2,6 +2,7 @@
 // choice x the Core ML planning hints each iOS version offers?
 //
 //   anya2-bench MATCH_DIR MODEL.mlpackage [SEGMENTS=8] [ROUNDS=2]
+//   anya2-bench deferred MATCH_DIR MODEL.mlpackage [SAMPLES=300]   (Deferred.swift)
 //
 // MATCH_DIR is an app match folder (manifest.json + proxies/), so the input
 // is exactly what AnalysisScheduler sees: 15 Hz near (960x540) and far-band
@@ -28,6 +29,10 @@ import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = CommandLine.arguments
+if arguments.count > 1 && arguments[1] == "deferred" {   // see Deferred.swift
+    try runDeferredBench(arguments)
+    exit(0)
+}
 guard arguments.count >= 3 else {
     print("usage: anya2-bench MATCH_DIR MODEL.mlpackage [SEGMENTS=8] [ROUNDS=2]")
     exit(2)

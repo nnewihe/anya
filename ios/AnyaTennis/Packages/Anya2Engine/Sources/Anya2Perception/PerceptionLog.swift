@@ -56,6 +56,21 @@ public final class PerceptionLog {
         return offset
     }
 
+    /// The whole entries in order, one at a time (for walking two logs together).
+    public func reader() -> Reader {
+        Reader(data: (try? Data(contentsOf: url, options: .mappedIfSafe)) ?? Data())
+    }
+
+    public struct Reader: IteratorProtocol {
+        let data: Data
+        var offset = 0
+        public mutating func next() -> LoggedSample? {
+            guard let (sample, length) = PerceptionLog.decode(data, at: offset) else { return nil }
+            offset += length
+            return sample
+        }
+    }
+
     /// Append entries; `sync` also forces them to disk (do it once per
     /// segment, not per sample).
     public func append(_ samples: [LoggedSample], sync: Bool = true) throws {
@@ -136,5 +151,29 @@ public final class PerceptionLog {
         let sample = LoggedSample(sourceFrame: Int(frame), cameraWarp: cameraWarp,
                                   perceived: PerceivedSample(near: rows[0], far: rows[1]))
         return (sample, offset - start)
+    }
+}
+
+// ── a court tapped after Stop ─────────────────────────────────────────────
+//
+// While recording, only the near pass runs: `near` has one entry per pose
+// sample with near people only (no far, no camera). After the court is
+// tapped, the finisher writes `finish`: the same samples in order with far
+// people and the camera registration (near empty). Together they are what a
+// live run with the court known from the start would have logged.
+public enum DeferredLog {
+    /// Every sample `finish` covers, merged with its near entry, in order.
+    /// Stops at the first `finish` entry with no near entry (a log damaged
+    /// out of order is not trusted past that point).
+    public static func readEach(near: PerceptionLog, finish: PerceptionLog, _ body: (LoggedSample) -> Void) {
+        var nearEntries = near.reader(), finishEntries = finish.reader()
+        var nearEntry = nearEntries.next()
+        while let f = finishEntries.next() {
+            while let n = nearEntry, n.sourceFrame < f.sourceFrame { nearEntry = nearEntries.next() }
+            guard let n = nearEntry, n.sourceFrame == f.sourceFrame else { return }
+            body(LoggedSample(sourceFrame: f.sourceFrame, cameraWarp: f.cameraWarp,
+                              perceived: PerceivedSample(near: n.perceived.near, far: f.perceived.far)))
+            nearEntry = nearEntries.next()
+        }
     }
 }

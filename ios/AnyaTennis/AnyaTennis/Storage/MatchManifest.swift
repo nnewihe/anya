@@ -1,17 +1,19 @@
 // MatchManifest.swift
 //
 // Everything about one match that must survive the app being killed:
-// calibration, the recording's parts, how far analysis got, and the outputs.
+// the recording's parts, the court (tapped after Stop), how far analysis got,
+// and the outputs.
 // Saved as manifest.json in the match's folder (MatchStore), atomically, on
 // every state change.
 import Foundation
 
 struct MatchManifest: Codable, Identifiable {
     enum State: String, Codable {
-        case calibrated     // corners tapped, nothing recorded yet
+        case calibrated     // older builds only: corners tapped before recording, nothing recorded yet
         case recording      // a part is being written (or the app died mid-part)
         case paused         // between parts: interrupted, can resume recording
-        case finishing      // Stop tapped: analysis draining, reel being cut
+        case needsCourt     // Stop tapped; waiting for the four corners to be tapped
+        case finishing      // court known: the far pass, camera track and reel
         case finished       // reel ready
         case failed         // finishing failed; can be retried
     }
@@ -36,7 +38,7 @@ struct MatchManifest: Codable, Identifiable {
         var firstSourceFrame: Int
         var count: Int
         var nearFile: String
-        var farFile: String
+        var farFile: String?             // older builds only: the far band was cut while recording
     }
 
     struct Info: Codable {
@@ -67,8 +69,9 @@ struct MatchManifest: Codable, Identifiable {
     var sourceWidth: Int
     var sourceHeight: Int
     var sourceFPS: Double
-    var courtCorners: [Point]            // analysis px (960x540): near-left, near-right, far-right, far-left
-    var band: Band
+    var courtCorners: [Point]?           // analysis px (960x540): near-left, near-right, far-right, far-left; nil until tapped
+    var band: Band?                      // from the corners
+    var calibrationSample: Int?          // the pose sample (source frame) the corners were tapped on
     var parts: [Part] = []
     var segments: [Segment] = []
     var samplesAnalysed = 0              // pose samples in the perception log
@@ -78,6 +81,9 @@ struct MatchManifest: Codable, Identifiable {
     var savedRawToPhotos = false
     var upload = Upload()
     var lastError: String?
+
+    /// The court is known: the far pass and everything after it can run.
+    var hasCourt: Bool { courtCorners != nil && band != nil }
 
     /// The timeline's length so far, in source frames.
     var totalFrames: Int { parts.last.map { $0.firstSourceFrame + $0.frameCount } ?? 0 }
@@ -101,15 +107,21 @@ extension MatchManifest {
         try require(UUID(uuidString: id) != nil && id == folderName, "id")
         try require(sourceFPS.isFinite && sourceFPS > 1 && sourceFPS <= 240, "sourceFPS")
         try require((16...8192).contains(sourceWidth) && (16...8192).contains(sourceHeight), "source size")
-        try require(courtCorners.count == 4 && courtCorners.allSatisfy {
-            $0.x.isFinite && $0.y.isFinite && (0...960).contains($0.x) && (0...540).contains($0.y)
-        }, "courtCorners")
-        try require(band.x1 >= 0 && band.y1 >= 0 && band.x2 <= sourceWidth && band.y2 <= sourceHeight
-                    && band.x2 - band.x1 >= 32 && band.y2 - band.y1 >= 32, "band")
+        try require((courtCorners == nil) == (band == nil), "court")
+        if let courtCorners {
+            try require(courtCorners.count == 4 && courtCorners.allSatisfy {
+                $0.x.isFinite && $0.y.isFinite && (0...960).contains($0.x) && (0...540).contains($0.y)
+            }, "courtCorners")
+        }
+        if let band {
+            try require(band.x1 >= 0 && band.y1 >= 0 && band.x2 <= sourceWidth && band.y2 <= sourceHeight
+                        && band.x2 - band.x1 >= 32 && band.y2 - band.y1 >= 32, "band")
+        }
+        try require(calibrationSample.map { (0...100_000_000).contains($0) } ?? true, "calibrationSample")
         try require(parts.allSatisfy { Self.matches($0.file, #"^part-\d{3}\.mov$"#)
                                        && $0.firstSourceFrame >= 0 && $0.frameCount >= 0 }, "parts")
         try require(segments.allSatisfy { Self.matches($0.nearFile, #"^proxies/near-\d{5}\.mp4$"#)
-                                          && Self.matches($0.farFile, #"^proxies/far-\d{5}\.mp4$"#)
+                                          && ($0.farFile.map { Self.matches($0, #"^proxies/far-\d{5}\.mp4$"#) } ?? true)
                                           && $0.firstSourceFrame >= 0 && (0...1000).contains($0.count) }, "segments")
         try require(reel == nil || reel!.file == "reel.mov", "reel")
         try require(upload.videoID == nil || Self.matches(upload.videoID!, #"^[A-Za-z0-9_-]{11}$"#), "videoID")

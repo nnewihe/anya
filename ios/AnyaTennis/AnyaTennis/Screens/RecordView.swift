@@ -1,19 +1,18 @@
 // RecordView.swift
 //
-// While recording: the camera picture with the tapped court on it, and what
-// live analysis is doing -- how far behind the camera it is, whether it sees
-// the players, and anything that needs attention (heat, storage).
+// While recording: the camera picture and what live analysis is doing -- how
+// far behind the camera the near pass is, whether it sees the near players,
+// and anything that needs attention (heat, storage). The court is tapped
+// after Stop.
 import SwiftUI
 
 struct RecordView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var preview: PreviewView?
     @State private var confirmStop = false
 
     var body: some View {
         ZStack {
-            CameraPreview(session: model.camera.session) { preview = $0 }.ignoresSafeArea()
-            CourtOutline(corners: model.current?.manifest.courtCorners ?? [], preview: preview)
+            CameraPreview(session: model.camera.session) { _ in }.ignoresSafeArea()
             HStack {
                 VStack(alignment: .leading) {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in statusBar }
@@ -24,8 +23,8 @@ struct RecordView: View {
             }
             .padding()
         }
-        .confirmationDialog("Stop recording and make the reel?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Stop and make the reel", role: .destructive) { Task { await model.stop() } }
+        .confirmationDialog("Stop recording?", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("Stop and tap the court", role: .destructive) { Task { await model.stop() } }
             Button("Keep recording", role: .cancel) {}
         }
     }
@@ -45,7 +44,7 @@ struct RecordView: View {
             .background(Theme.record.opacity(0.85), in: Capsule())
             HStack(spacing: 14) {
                 Label("analysis \(Int(behind)) s behind", systemImage: "waveform.path.ecg").monospacedDigit()
-                Label("near \(status.nearPlayers) · far \(status.farPlayers)", systemImage: "figure.tennis")
+                Label("near players \(status.nearPlayers)", systemImage: "figure.tennis")
                 if status.pausedForHeat {
                     Label("phone hot: analysis paused", systemImage: "thermometer.sun").foregroundStyle(Theme.warning)
                 }
@@ -80,24 +79,6 @@ struct RecordView: View {
     }
 }
 
-/// The tapped court drawn over the preview, so a moved camera is obvious.
-struct CourtOutline: View {
-    let corners: [MatchManifest.Point]
-    let preview: PreviewView?
-
-    var body: some View {
-        Canvas { context, _ in
-            guard let preview, corners.count == 4 else { return }
-            var path = Path()
-            path.addLines(corners.map { preview.screenPoint(from: CGPoint(x: $0.x, y: $0.y)) })
-            path.closeSubpath()
-            context.stroke(path, with: .color(Theme.court.opacity(0.6)), lineWidth: 1.5)
-        }
-        .allowsHitTesting(false)
-        .ignoresSafeArea()
-    }
-}
-
 /// After a phone call or leaving the app: the part so far is safe.
 struct PausedView: View {
     @EnvironmentObject private var model: AppModel
@@ -115,7 +96,7 @@ struct PausedView: View {
                     if let manifest = model.current?.manifest { Task { await model.resume(manifest) } }
                 } label: { Label("Resume recording", systemImage: "record.circle") }
                 .buttonStyle(.primary(Theme.record, large: true))
-                Button("Finish the match") {
+                Button("Stop and tap the court") {
                     if let manifest = model.current?.manifest { Task { await model.finish(manifest) } }
                 }
                 .buttonStyle(.secondary)
