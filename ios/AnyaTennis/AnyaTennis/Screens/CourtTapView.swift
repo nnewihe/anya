@@ -68,28 +68,28 @@ struct CourtTapView: View {
             HStack(alignment: .top) {
                 CircleIconButton(systemImage: "chevron.left") { model.showMatches() }
                 Spacer()
-                VStack(spacing: 8) {
-                    Text(instruction).font(.headline)
-                    HStack(spacing: 6) {
-                        ForEach(0..<4, id: \.self) { i in
-                            Capsule().fill(i < corners.count ? Theme.court : Color.white.opacity(0.25))
-                                .frame(width: i == corners.count ? 22 : 12, height: 6)
-                        }
-                    }
-                    .animation(.spring(response: 0.3), value: corners.count)
-                    if let problem = manifest?.lastError, manifest?.state == .needsCourt {
-                        Text(problem).font(.footnote).foregroundStyle(Theme.warning).multilineTextAlignment(.center)
-                            .frame(maxWidth: 420)
-                    }
-                }
-                .padding(.horizontal, 18).padding(.vertical, 10)
-                .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                Spacer()
                 CircleIconButton(systemImage: "arrow.counterclockwise") { corners.removeAll() }
                     .disabled(corners.isEmpty)
                     .opacity(corners.isEmpty ? 0.4 : 1)
             }
             Spacer()
+            // Low on the screen: the far corners are near the top of a typical frame.
+            VStack(spacing: 8) {
+                Text(instruction).font(.headline)
+                HStack(spacing: 6) {
+                    ForEach(0..<4, id: \.self) { i in
+                        Capsule().fill(i < corners.count ? Theme.court : Color.white.opacity(0.25))
+                            .frame(width: i == corners.count ? 22 : 12, height: 6)
+                    }
+                }
+                .animation(.spring(response: 0.3), value: corners.count)
+                if let problem = manifest?.lastError, manifest?.state == .needsCourt {
+                    Text(problem).font(.footnote).foregroundStyle(Theme.warning).multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 10)
+            .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
             HStack(spacing: 16) {
                 if segments.count > 1 {
                     HStack(spacing: 12) {

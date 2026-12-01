@@ -98,7 +98,7 @@ It makes the first `.all` prediction in a child process, then shows the profile 
 | Folder | What |
 |---|---|
 | `App/` | `AnyaTennisApp` (screens, app model), `MatchController` (one match from the first frame to the reel) |
-| `Screens/` | Home (tagline, the anyatennis.com poster, Start a match, My matches), Setup (aim the camera), Record (live status), Paused, CourtTap (after Stop: tap the 4 singles corners on a recorded frame), Finish (progress, match info), match list, match detail; `Theme.swift` holds the colours, cards and buttons |
+| `Screens/` | Home (tagline, Start a match, My matches), Setup (aim the camera), Record (live status), Paused, CourtTap (after Stop: tap the 4 singles corners on a recorded frame), Finish (progress, match info), match list, match detail; `Theme.swift` holds the colours, cards and buttons |
 | `Capture/` | `CameraSession` (4K30, stabilisation off), `MasterRecorder` (fragmented HEVC .mov), `ProxyRecorder` (2 s near proxy segments at 15 Hz), `FrameScaler`, `FileReplay` (Debug: a file instead of the camera) |
 | `Analysis/` | `AnalysisScheduler` (live: segment → near pose → `perception.log`); `CourtFinisher` (after the taps: master → far band → far pose, camera track, anya2 → `finish.log`) |
 | `Storage/` | `MatchStore` (one folder per match), `MatchManifest`, `CalibrationFrame`, `RecordedFrames` (proxy frames to tap the court on) |
