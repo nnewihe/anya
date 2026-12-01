@@ -1,7 +1,7 @@
 // HomeView.swift
 //
-// The first screen: the app's tagline and the two ways in, "Start a match"
-// and "My matches".
+// The first screen: the app's tagline, centred, and the two ways in,
+// "Start a match" and "My matches".
 import SwiftUI
 
 struct HomeView: View {
@@ -46,27 +46,24 @@ struct HomeView: View {
     }
 
     private var hero: some View {
-        HStack(alignment: .center, spacing: 28) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("CUT THE DEAD TIME. SEE THE ACTION.")
-                    .font(.caption.weight(.bold)).tracking(1.6).foregroundColor(Theme.accent)
-                (Text("Watch your match in minutes, ") + Text("not hours.").foregroundColor(Theme.accent))
-                    .font(Theme.display(38, .heavy))
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 12) {
-                    Button { Task { await model.newMatch() } } label: {
-                        Label("Start a match", systemImage: "record.circle")
-                    }
-                    .buttonStyle(.primary(Theme.accent, large: true))
-                    Button { model.showMatches() } label: { Text("My matches") }
-                        .buttonStyle(.secondary)
+        VStack(alignment: .center, spacing: 16) {
+            Text("CUT THE DEAD TIME. SEE THE ACTION.")
+                .font(.caption.weight(.bold)).tracking(1.6).foregroundColor(Theme.accent)
+            (Text("Watch your match in minutes, ") + Text("not hours.").foregroundColor(Theme.accent))
+                .font(Theme.display(38, .heavy))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Button { Task { await model.newMatch() } } label: {
+                    Label("Start a match", systemImage: "record.circle")
                 }
-                .padding(.top, 4)
+                .buttonStyle(.primary(Theme.accent, large: true))
+                Button { model.showMatches() } label: { Text("My matches") }
+                    .buttonStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HeroPoster()
-                .frame(width: 180, height: 270)   // the poster's 2:3
+            .padding(.top, 4)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var waitingForCourt: Int { unfinished.filter { $0.state == .needsCourt }.count }
@@ -97,17 +94,5 @@ struct HomeView: View {
             .card(padding: 16, fill: Theme.warning.opacity(0.12))
         }
         .buttonStyle(.plain)
-    }
-}
-
-// ── pieces ────────────────────────────────────────────────────────────────
-
-/// The anyatennis.com poster (www/anya-poster.png).
-private struct HeroPoster: View {
-    var body: some View {
-        Image("Poster").resizable().scaledToFill()
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(Theme.stroke))
-            .accessibilityHidden(true)
     }
 }
