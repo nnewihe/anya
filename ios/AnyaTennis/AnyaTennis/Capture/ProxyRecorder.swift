@@ -1,12 +1,14 @@
 // ProxyRecorder.swift
 //
 // What live analysis reads: the pose-sample frames (every 2nd frame at 30 fps
-// = 15 Hz) as a small H.264 stream, cut into 2-second segment files:
+// = 15 Hz) as small H.264 streams, cut into 2-second segment files:
 //   proxies/near-00001.mp4   960x540 whole frame
+//   proxies/far-00001.mp4    the far band, native resolution -- only when the
+//                            court was tapped before recording (FrameScaler)
 // Segments let analysis run behind the camera without holding frames in
 // memory, survive a kill (finished segments are on disk), and are the same
-// pictures Python's _proxy540.mp4 holds. The far band needs the court, which
-// is tapped after Stop, so the finisher crops it from the master instead.
+// pictures Python's _proxy540.mp4 / _farband.mp4 hold. With the court tapped
+// after Stop there is no far stream: the finisher crops the band from the master.
 //
 // Frames are placed on the timeline by their presentation time, not by
 // counting: if the camera ever drops a frame, later frames keep their true
@@ -28,7 +30,7 @@ final class ProxyRecorder {
     private var firstPTS: CMTime?
     private var nextSample: Int                  // next pose-sample source frame wanted
     private var nextSegmentIndex: Int
-    private var current: (index: Int, firstSourceFrame: Int, count: Int, near: SegmentWriter)?
+    private var current: (index: Int, firstSourceFrame: Int, count: Int, near: SegmentWriter, far: SegmentWriter?)?
     private var pendingFinishes: [Task<Void, Never>] = []
 
     init(folder: URL, scaler: FrameScaler, sourceFPS: Double, poseStride: Int, firstSourceFrame: Int,
@@ -50,9 +52,10 @@ final class ProxyRecorder {
     func append(_ sample: CMSampleBuffer, sourceFrame: Int) {
         guard sourceFrame >= nextSample, let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
         guard let near = scaler.near(pixels) else { return }
+        let far = scaler.far(pixels)
         // Normally one sample; more only if the camera dropped the wanted frame.
         while nextSample <= sourceFrame {
-            write(near: near, sampleFrame: nextSample)
+            write(near: near, far: far, sampleFrame: nextSample)
             nextSample += poseStride
         }
     }
@@ -66,9 +69,9 @@ final class ProxyRecorder {
     }
 
     /// False once a segment writer has failed (e.g. the disk is full).
-    var isHealthy: Bool { current.map { $0.near.isHealthy } ?? true }
+    var isHealthy: Bool { current.map { $0.near.isHealthy && $0.far?.isHealthy != false } ?? true }
 
-    private func write(near: CVPixelBuffer, sampleFrame: Int) {
+    private func write(near: CVPixelBuffer, far: CVPixelBuffer?, sampleFrame: Int) {
         if current == nil {
             let index = nextSegmentIndex
             nextSegmentIndex += 1
@@ -76,11 +79,19 @@ final class ProxyRecorder {
             guard let nearWriter = try? SegmentWriter(url: folder.appendingPathComponent(nearName),
                                                       width: 960, height: 540, bitRate: 4_000_000)
             else { return }
-            current = (index, sampleFrame, 0, nearWriter)
+            // Without a far file the segment is still good: the finisher
+            // fills its far band from the master.
+            let farWriter = scaler.farRegion.flatMap { region in
+                try? SegmentWriter(url: folder.appendingPathComponent(String(format: "proxies/far-%05d.mp4", index)),
+                                   width: region.width, height: region.height,
+                                   bitRate: Self.farBitRate(width: region.width, height: region.height))
+            }
+            current = (index, sampleFrame, 0, nearWriter, farWriter)
         }
         guard var segment = current else { return }
         let time = CMTime(value: CMTimeValue(segment.count), timescale: 15)
         segment.near.append(near, at: time)
+        if let far, let writer = segment.far { writer.append(far, at: time) }
         segment.count += 1
         current = segment
         if segment.count == Self.samplesPerSegment { closeSegment() }
@@ -96,8 +107,16 @@ final class ProxyRecorder {
         let previous = pendingFinishes.last
         pendingFinishes.append(Task {
             await previous?.value      // hand segments on in timeline order
-            if await segment.near.finish() { await callback?(record) }
+            var done = record
+            let wroteNear = await segment.near.finish()
+            if let far = segment.far, await far.finish() { done.farFile = String(format: "proxies/far-%05d.mp4", segment.index) }
+            if wroteNear { await callback?(done) }
         })
+    }
+
+    /// 5 Mbps for the 4K band (~1152x320), less for smaller bands; at least 1 Mbps.
+    static func farBitRate(width: Int, height: Int) -> Int {
+        max(1_000_000, Int(5_000_000 * Double(width * height) / Double(1152 * 320)))
     }
 }
 

@@ -62,9 +62,9 @@ Keep a short log during the closed test (who tested, which phones, what broke, w
 
 **Closed test description for testers**
 
-> Anya Tennis turns an Android phone on a tripod into a match recorder. Put the phone behind the baseline and record. When you tap Stop, tap the four corners of the singles court on a frame of the recording, and the app finds where every point starts and ends and cuts a highlight reel of just the points. Everything runs on the phone: no account, no upload, no server.
+> Anya Tennis turns an Android phone on a tripod into a match recorder. Put the phone behind the baseline, tap the four corners of the singles court, and record. The app finds where every point starts and ends while you play and cuts a highlight reel of just the points as soon as you tap Stop. Everything runs on the phone: no account, no upload, no server.
 >
-> Please record a real match or practice set, ideally 15 minutes or more, from a tripod or fence mount behind the baseline. Check that, after Stop, the court screen accepts your four taps on a frame of the recording, that the "analysis N s behind" counter keeps moving, and that the reel after Stop has your points and not the gaps between them. Try locking the screen and taking a call mid-recording too. Send your phone model and anything that looked wrong to smarttenniswithandy@gmail.com.
+> Please record a real match or practice set, ideally 15 minutes or more, from a tripod or fence mount behind the baseline. Check that the court screen accepts your four taps, that the "analysis N s behind" counter keeps moving, and that the reel after Stop has your points and not the gaps between them. In Settings (the gear on the first screen), also try "Mark the court: After recording" (you tap the corners on a frame of the recording after Stop) and "Recording quality: 1080p". Try locking the screen and taking a call mid-recording too. Send your phone model and anything that looked wrong to smarttenniswithandy@gmail.com.
 
 ## Store listing (Grow users → Store presence → Main store listing)
 
@@ -80,7 +80,7 @@ Keep a short log during the closed test (who tested, which phones, what broke, w
 
 **Short description (80)**
 
-> Record from a tripod, tap the court once after you stop: a reel of every point.
+> Record from a tripod, tap the court once: a reel of every point after you stop.
 
 (79 characters; the limit is 80.)
 
@@ -88,16 +88,16 @@ Keep a short log during the closed test (who tested, which phones, what broke, w
 
 > Anya Tennis records your tennis match and cuts out everything that isn't tennis.
 >
-> Put your Android phone on a tripod behind the baseline and press record. After the match, tap the four corners of the singles court on a frame of the recording. While you play, Anya watches both players, recognises serves at either end, and spots when each point is over. Tap Stop and your highlight reel is ready in moments: every point, in order, without the walking, towel breaks and ball-collecting in between.
+> Put your Android phone on a tripod behind the baseline, tap the four corners of the singles court, and press record. While you play, Anya watches both players, recognises serves at either end, and spots when each point is over. Tap Stop and your highlight reel is ready in moments: every point, in order, without the walking, towel breaks and ball-collecting in between.
 >
-> • Records in 4K, with the full match kept alongside the reel
+> • Records in 4K or 1080p, with the full match kept alongside the reel
 > • Finds point starts from serves at both ends of the court, and point ends from how the players move
-> • No fiddling with the phone on the tripod: tap the court after the match, on a frame of the recording
+> • Phone out of reach on the tripod? Choose to tap the court after the match instead, on a frame of the recording
 > • Keeps recording with the screen off, and pauses safely if a call comes in
 > • Save to your Gallery, share, or upload to your own YouTube channel
 > • Private by design: no account, no server. Your video never leaves your phone unless you send it somewhere.
 >
-> Needs a phone whose rear camera records 4K at 30 frames per second, and at least 10 GB of free storage to start a match (4K uses about 15 GB an hour). A tripod or fence mount is strongly recommended.
+> Needs a phone whose rear camera records 4K or 1080p at 30 frames per second, and free storage to start a match: at least 10 GB at 4K (about 15 GB an hour), 5 GB at 1080p (about 8 GB an hour). A tripod or fence mount is strongly recommended.
 
 Drop the YouTube clause from the bullet until the Android OAuth client below exists and the upload is switched on in the app.
 
@@ -112,7 +112,7 @@ Files are in `store/`, generated from the iOS app icon by `store/make_graphics.p
 | Phone screenshots | 2–8, JPEG or 24-bit PNG, each side 320–3840 px, long side ≤ 2× short side | not yet taken |
 
 **Screenshots:**
-- The app is landscape, so take landscape 1920×1080 (or the phone's native 16:9) screenshots of the court taps, recording with the status bar, Finish, and the reel. At least 4 at 1080 px or more on the short side makes the app eligible for Play's recommendations.
+- The app is landscape, so take landscape 1920×1080 (or the phone's native 16:9) screenshots of the court taps, Settings, recording with the status bar, Finish, and the reel. At least 4 at 1080 px or more on the short side makes the app eligible for Play's recommendations.
 - Capture from a phone with `adb exec-out screencap -p > shot.png`, or from an emulator. Crop or scale anything taller than 2:1 (many phones are 20:9) to stay within the aspect limit.
 - Tablet and Chromebook screenshots are optional; skip them unless the app is tested on tablets.
 
@@ -132,10 +132,12 @@ No.
 
 > Anya Tennis records a tennis match from a phone on a tripod and makes a highlight reel of the points. It needs a tennis court to show its main result. Without one, reviewers can still try the full flow:
 > 1. Tap **New match** and allow the camera and microphone (and notifications, used for the recording notification).
-> 2. Tap **Start recording**.
-> 3. Tap **Stop** after a minute, then tap any four points on the frame shown as the "court corners", for example the corners of a table or a room, and tap **Make the reel**. The app analyses the recording, and if it finds no points it says so ("No points were found in this recording") and keeps the full recording, which can be saved to the Gallery.
+> 2. Tap **Next: mark the court**, tap any four points on the camera picture as the "court corners", for example the corners of a table or a room, and tap **Start recording**.
+> 3. Tap **Stop** after a minute, then **Stop and make the reel**. The app finishes the analysis, and if it finds no points it says so ("No points were found in this recording") and keeps the full recording, which can be saved to the Gallery.
 >
-> The app needs a rear camera that records 4K at 30 fps, and at least 10 GB of free storage to start recording, because a match is about 15 GB an hour at 4K.
+> Settings (the gear on the first screen) can move the corner taps to after Stop, on a frame of the recording, and switch recording from 4K to 1080p.
+>
+> The app needs a rear camera that records 4K or 1080p at 30 fps, and free storage to start recording: at least 10 GB at 4K (a match is about 15 GB an hour) or 5 GB at 1080p (about 8 GB an hour).
 >
 > There is no account or login. The optional YouTube upload uses Google Sign-In only to authorize uploading to the user's own channel; it is not a way of logging in to the app. All analysis runs on the device, and the app has no server.
 
@@ -182,7 +184,7 @@ Declare all four types.
 
   > The user starts recording a tennis match from a phone on a tripod. Matches last an hour or more, so the recording runs as a foreground service with an ongoing "Recording" notification and continues when the screen turns off. When the user taps Stop (in the app or the notification), the camera and microphone are released and the same service switches to processing the recording on the phone into a highlight reel, with a "Making the reel" notification; it ends when the reel is saved. The camera and microphone are never used except while the user is setting up or recording.
 
-- **Demo video** (required; an unlisted YouTube link): about 30 seconds showing the user tapping New match, starting the recording, the ongoing notification appearing, the screen turning off and back on with recording still running, then tapping Stop, tapping the four court corners on a frame of the recording, and the "Making the reel" notification until the reel is ready. Google rejects videos that do not show the user starting the capture [5].
+- **Demo video** (required; an unlisted YouTube link): about 30 seconds showing the user tapping New match, tapping the four court corners on the camera picture, starting the recording, the ongoing notification appearing, the screen turning off and back on with recording still running, then tapping Stop, and the "Making the reel" notification until the reel is ready. Google rejects videos that do not show the user starting the capture [5].
 
 ### Other declarations
 

@@ -8,3 +8,4 @@ keystore.properties
 .idea/
 *.iml
 .cxx/
+.kotlin/

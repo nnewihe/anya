@@ -1,5 +1,5 @@
 // HomeScreen.kt -- the first screen (HomeView.swift's twin): the app's tagline
-// and the two ways in, "Start a match" and "My matches".
+// and the two ways in, "Start a match" and "My matches"; the gear opens Settings.
 package com.build2launch.anyatennis.screens
 
 import androidx.compose.foundation.clickable
@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -60,8 +61,11 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Wordmark()
                 Spacer(Modifier.weight(1f))
-                SecondaryButton(if (finished == 0) "My matches" else "My matches · $finished", { model.showMatches() },
-                    icon = Icons.Outlined.VideoLibrary)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SecondaryButton(if (finished == 0) "My matches" else "My matches · $finished", { model.showMatches() },
+                        icon = Icons.Outlined.VideoLibrary)
+                    CircleIconButton(Icons.Outlined.Settings, "Settings") { model.showSettings() }
+                }
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(28.dp)) {

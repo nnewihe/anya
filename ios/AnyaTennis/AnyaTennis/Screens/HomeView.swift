@@ -1,7 +1,7 @@
 // HomeView.swift
 //
 // The first screen: the app's tagline, centred, and the two ways in,
-// "Start a match" and "My matches".
+// "Start a match" and "My matches". The gear opens Settings.
 import SwiftUI
 
 struct HomeView: View {
@@ -42,6 +42,8 @@ struct HomeView: View {
                 Label(finished.isEmpty ? "My matches" : "My matches · \(finished.count)", systemImage: "film.stack")
             }
             .buttonStyle(.secondary)
+            CircleIconButton(systemImage: "gearshape") { model.showSettings() }
+                .accessibilityLabel("Settings")
         }
     }
 
