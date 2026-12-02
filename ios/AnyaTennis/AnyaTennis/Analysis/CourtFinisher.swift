@@ -1,9 +1,13 @@
 // CourtFinisher.swift
 //
-// After Stop, once the four corners are tapped: everything that needs the
-// court, for every pose sample of the match, then the anya2 result.
+// After Stop, once the court is known: everything that needs the court, for
+// every pose sample finish.log does not cover yet, then the anya2 result.
+// With the court tapped BEFORE recording, AnalysisScheduler already wrote
+// finish.log live, so normally nothing is left but the replay; any stretch it
+// missed (a heat backlog it never got to, a lost far segment) is done here
+// from the master, as for a court tapped after Stop.
 //
-//   thread 1  the 4K master, decoded in order; the far band cropped out of
+//   thread 1  the master, decoded in order; the far band cropped out of
 //             every pose-sample frame as BT.601 BGRA        (video decoder)
 //   thread 2  the near proxy's camera-sample frames, registered against the
 //             tapped frame in order (SampleRegistrar)        (CPU, OpenCV)
@@ -48,7 +52,7 @@ final class CourtFinisher {
     /// already holds. Throws CameraError.noFeaturesInCalibrationFrame when the
     /// tapped frame can't anchor the camera track (pick another frame).
     init(manifest: MatchManifest) throws {
-        guard let corners = manifest.courtCorners?.map({ (x: $0.x, y: $0.y) }), let b = manifest.band else {
+        guard let corners = manifest.courtCorners?.map({ (x: $0.x, y: $0.y) }), let band = Self.farBand(of: manifest) else {
             throw FinishError.noCourt
         }
         self.manifest = manifest
@@ -57,9 +61,6 @@ final class CourtFinisher {
         analysis = LiveMatchAnalysis(reference: reference, referenceHomography: Homography(courtCorners: corners),
                                      sourceFPS: manifest.sourceFPS, walkingModel: try WalkingModel.bundled())
         poseStride = analysis.poseStride
-        let band = FarBand(x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2,
-                           scaleX: Double(manifest.sourceWidth) / Double(Court.ANALYSIS_WIDTH),
-                           scaleY: Double(manifest.sourceHeight) / Double(Court.ANALYSIS_HEIGHT))
         farPass = FarPass(model: try Anya2Perception.PoseModel(compiledModelURL: AnalysisScheduler.modelURL()), band: band)
         nearLog = PerceptionLog(url: MatchStore.file("perception.log", of: manifest.id))
         finishLog = PerceptionLog(url: MatchStore.file("finish.log", of: manifest.id))
@@ -67,6 +68,14 @@ final class CourtFinisher {
         DeferredLog.readEach(near: nearLog, finish: finishLog) {
             analysis.replay($0.perceived, sourceFrame: $0.sourceFrame, cameraWarp: $0.cameraWarp)
         }
+    }
+
+    /// The match's far band (source pixels), from its manifest.
+    static func farBand(of manifest: MatchManifest) -> FarBand? {
+        guard let b = manifest.band else { return nil }
+        return FarBand(x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2,
+                       scaleX: Double(manifest.sourceWidth) / Double(Court.ANALYSIS_WIDTH),
+                       scaleY: Double(manifest.sourceHeight) / Double(Court.ANALYSIS_HEIGHT))
     }
 
     /// Forget the court's work so far (the corners were re-tapped).
@@ -182,7 +191,7 @@ final class CourtFinisher {
     }
 }
 
-/// The far band out of the 4K master, for every pose sample, in timeline order.
+/// The far band out of the master, for every pose sample, in timeline order.
 enum MasterBandReader {
     /// Decode each part (every frame: HEVC is long-GOP) and emit the BT.601
     /// crop of the frame each pose sample takes -- the first frame at or after
