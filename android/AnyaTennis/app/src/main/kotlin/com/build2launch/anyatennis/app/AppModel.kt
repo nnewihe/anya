@@ -3,12 +3,15 @@
 // and a recording outlive the activity being recreated or sent to the back.
 //
 // Screens, in the order a match goes through them:
-//   home        what Anya Tennis is; Start a match / My matches
+//   home        what Anya Tennis is; Start a match / My matches / Settings
+//   settings    when to mark the court, recording quality
 //   list        My matches: past matches, "New match", matches to finish
 //   setup       camera preview: aim at the whole court, then Start recording
+//               (court before recording: Next, to calibrate)
+//   calibrate   court before recording: tap the four corners on the live preview
 //   record      recording, with live analysis status; Stop
 //   paused      after the camera was taken or a writer failed: resume or finish
-//   court       after Stop: tap the four singles corners on a recorded frame
+//   court       court after Stop: tap the four singles corners on a recorded frame
 //   finish      the far player, camera track and reel; match info typed meanwhile
 //   detail      the reel: play, save to the Gallery, share, YouTube
 package com.build2launch.anyatennis.app
@@ -24,6 +27,7 @@ import androidx.core.content.ContextCompat
 import com.build2launch.anya2.engine.Point2
 import com.build2launch.anya2.perception.NoFeaturesInCalibrationFrame
 import com.build2launch.anyatennis.capture.CameraSession
+import com.build2launch.anyatennis.capture.CaptureResolution
 import com.build2launch.anyatennis.capture.FramePipeline
 import com.build2launch.anyatennis.capture.FileReplay
 import com.build2launch.anyatennis.storage.MatchManifest
@@ -42,7 +46,9 @@ class AppModel(private val context: Context) {
     sealed class Screen {
         data object Home : Screen()
         data object List : Screen()
+        data object Settings : Screen()
         data object Setup : Screen()
+        data object Calibrate : Screen()
         data object Court : Screen()
         data object Record : Screen()
         data object Paused : Screen()
@@ -62,8 +68,12 @@ class AppModel(private val context: Context) {
         private set
 
     val scope = MainScope()
+    val settings = AppSettings(context)
     private val camera = CameraSession(context)
     private var choice: CameraSession.Choice? = null
+
+    /** The sizes this phone's back camera records at 30 fps (asked once: no camera is opened). */
+    val supportedResolutions: Set<CaptureResolution> by lazy { camera.supportedResolutions() }
 
     init {
         camera.onInterrupted = { why -> scope.launch { interrupted(why) } }
@@ -82,12 +92,22 @@ class AppModel(private val context: Context) {
     private val hasMicrophone get() = granted(Manifest.permission.RECORD_AUDIO)
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-    /** Open the camera into a pipeline (once; both stay open while a match is on screen). */
-    private suspend fun openCamera() {
+    /**
+     * Open the camera into a pipeline at `wanted` (once; both stay open while a
+     * match is on screen). A new match records at the Settings size, falling
+     * back to the other one when the camera can't; a resumed match at its own.
+     */
+    private suspend fun openCamera(wanted: CaptureResolution = settings.resolution, fallBack: Boolean = true) {
+        val resolution = if (!fallBack) wanted else CaptureResolution.pick(wanted, supportedResolutions) ?: wanted
+        if (choice != null && choice?.resolution != resolution) {
+            // Another size: the pipeline's buffers are sized for the old one.
+            closeCamera()
+            choice = null
+        }
         if (camera.isOpen && pipeline != null) return
-        val chosen = choice ?: camera.choose().also { choice = it }
+        val chosen = choice ?: camera.choose(resolution).also { choice = it }
         val made = pipeline ?: withContext(Dispatchers.IO) {
-            FramePipeline(CameraSession.WIDTH, CameraSession.HEIGHT, chosen.sensorFlipped)
+            FramePipeline(resolution.width, resolution.height, chosen.sensorFlipped)
         }
         pipeline = made
         camera.open(chosen, made.inputSurface)
@@ -101,12 +121,12 @@ class AppModel(private val context: Context) {
 
     /** The activity went to the back: let the camera go unless a part is being recorded. */
     fun backgrounded() {
-        if (current?.isRecording != true && (screen == Screen.Setup || screen == Screen.Paused)) closeCamera()
+        if (current?.isRecording != true && (screen == Screen.Setup || screen == Screen.Calibrate || screen == Screen.Paused)) closeCamera()
     }
 
     /** The activity is back: reopen the camera for the screens that show it. */
     fun foregrounded() {
-        if (screen == Screen.Setup && !camera.isOpen) scope.launch { runCatching { openCamera() }.onFailure { fail(it) } }
+        if ((screen == Screen.Setup || screen == Screen.Calibrate) && !camera.isOpen) scope.launch { runCatching { openCamera() }.onFailure { fail(it) } }
     }
 
     // ── moving between screens ────────────────────────────────────────────
@@ -121,12 +141,27 @@ class AppModel(private val context: Context) {
         }
     }
 
-    /** Start recording a new match (from the setup screen). */
-    fun startMatch() = scope.launch {
+    /** Court before recording: from the setup screen to the corner taps on the live preview. */
+    fun showCalibrate() { if (pipeline != null) screen = Screen.Calibrate }
+
+    /** Back from the corner taps to framing the court. */
+    fun backToSetup() { screen = Screen.Setup }
+
+    /**
+     * Start recording a new match: from the setup screen (court after Stop,
+     * `corners` null), or from the calibrate screen with the four corners tapped
+     * on the live preview (analysis px), whose frame becomes the court's reference.
+     */
+    fun startMatch(corners: List<Point2>? = null) = scope.launch {
         val pipeline = pipeline ?: return@launch
         try {
             val controller = withContext(Dispatchers.IO) {
-                MatchController.create(context, pipeline.sourceWidth, pipeline.sourceHeight, CameraSession.FPS.toDouble())
+                if (corners == null) {
+                    MatchController.create(context, pipeline.sourceWidth, pipeline.sourceHeight, CameraSession.FPS.toDouble())
+                } else {
+                    val frame = pipeline.grabNear() ?: throw MatchController.SetupError("No picture from the camera yet.")
+                    MatchController.create(corners, frame, context, pipeline.sourceWidth, pipeline.sourceHeight, CameraSession.FPS.toDouble())
+                }
             }
             show(controller)
             record()
@@ -162,7 +197,8 @@ class AppModel(private val context: Context) {
         if (current?.manifest?.id != manifest.id) show(MatchController(manifest, context))
         if (!hasCamera) { error = "Anya needs the camera to record the match. Allow it in Settings."; return@launch }
         try {
-            openCamera()
+            // At the size it began with: its court and far band are in those pixels.
+            openCamera(CaptureResolution.forSource(manifest.sourceWidth, manifest.sourceHeight), fallBack = false)
             record()
         } catch (failure: Throwable) {
             fail(failure)
@@ -240,6 +276,9 @@ class AppModel(private val context: Context) {
     /** My matches. */
     fun showMatches() = leave(Screen.List)
 
+    /** Settings: when to mark the court, recording quality. */
+    fun showSettings() = leave(Screen.Settings)
+
     private fun leave(destination: Screen) {
         if (current?.isRecording != true) {
             current?.close()
@@ -285,8 +324,14 @@ class AppModel(private val context: Context) {
 
     // ── debug: a whole match from a file, through the real recording path ──
 
-    /** `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es replay /path.mp4 --es corners x1,y1,...,x4,y4 [--ef speed 1]` */
+    /**
+     * `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es replay /path.mp4 --es corners x1,y1,...,x4,y4 [--ef speed 1]`
+     * Follows the Settings court timing: before recording, the corners go on the
+     * file's first frame at create time (everything analysed live); after, on the
+     * recorded frame nearest 10 s once the replay stops.
+     */
     fun replay(file: File, corners: List<Point2>, speed: Double) = scope.launch {
+        val courtFirst = settings.courtTiming == CourtTiming.BEFORE
         try {
             val format = withContext(Dispatchers.IO) { FileReplay.format(file) }
             closeCamera()
@@ -295,11 +340,13 @@ class AppModel(private val context: Context) {
             pipeline = made
             Log.i(TAG, "[replay] ${file.name} ${format.width}x${format.height} @ ${format.fps} at ${speed}x")
             withContext(Dispatchers.IO) {
-                FileReplay.play(file, made, speed) { _ ->
+                FileReplay.play(file, made, speed) { firstFrame ->
                     runBlocking(Dispatchers.Main) {
                         val controller = withContext(Dispatchers.IO) {
-                            MatchController.create(context, format.width, format.height, format.fps)
+                            if (courtFirst) MatchController.create(corners, firstFrame, context, format.width, format.height, format.fps)
+                            else MatchController.create(context, format.width, format.height, format.fps)
                         }
+                        Log.i(TAG, "[replay] court ${if (courtFirst) "before recording (live)" else "after Stop"}")
                         show(controller)
                         controller.startRecording(made, cameraClockIsBoottime = false, withAudio = false)
                         screen = Screen.Record
@@ -308,9 +355,17 @@ class AppModel(private val context: Context) {
             }
             Log.i(TAG, "[replay] file done; stopping")
             val controller = current ?: return@launch
+            val stopped = System.nanoTime()
             try { controller.stop() } finally { RecordingService.stop(context) }
             closeCamera()
             refresh()
+            if (courtFirst) {
+                continueFinishing(controller)
+                val m = controller.manifest
+                Log.i(TAG, "[replay] state ${m.state}; reel ${m.reel}; error ${m.lastError ?: "none"}; " +
+                    "%.1f s from Stop to the reel".format((System.nanoTime() - stopped) / 1e9))
+                return@launch
+            }
             // The court, as a user would tap it after Stop: the replay's corners on the
             // recorded frame nearest 10 s (camera.reference_index picks frame 300).
             val wanted = (10 * format.fps).roundToInt()

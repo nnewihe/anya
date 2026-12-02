@@ -1,6 +1,6 @@
 // MatchManifest.kt -- everything about one match that must survive the app
 // being killed (MatchManifest.swift's twin, same field names): the recording's
-// parts, the court (tapped after Stop), how far analysis got, and the outputs. Saved as
+// parts, the court (tapped before recording or after Stop), how far analysis got, and the outputs. Saved as
 // manifest.json in the match's folder (MatchStore), atomically, on every change.
 package com.build2launch.anyatennis.storage
 
@@ -22,6 +22,12 @@ data class MatchManifest(
     val courtCorners: List<Point>? = null,  // analysis px (960x540): near-left, near-right, far-right, far-left; null until tapped
     val band: Band? = null,                 // from the corners
     val calibrationSample: Int? = null,     // the pose sample (source frame) the corners were tapped on
+    /**
+     * The corners were tapped before recording (Settings): the far pass and the
+     * camera track run live from the far proxies, into finish.log. null in
+     * matches from builds before 6.
+     */
+    val liveCourt: Boolean? = null,
     val parts: List<Part> = emptyList(),
     val segments: List<Segment> = emptyList(),
     val samplesAnalysed: Int = 0,           // pose samples in the perception log
@@ -34,7 +40,7 @@ data class MatchManifest(
 ) {
     @Serializable
     enum class State {
-        calibrated,     // older builds only: corners tapped before recording, nothing recorded yet
+        calibrated,     // corners tapped before recording, nothing recorded yet
         recording,      // a part is being written (or the app died mid-part)
         paused,         // between parts: interrupted, can resume recording
         needsCourt,     // Stop tapped; waiting for the four corners to be tapped
@@ -56,7 +62,7 @@ data class MatchManifest(
     @Serializable
     data class Segment(
         val index: Int, val firstSourceFrame: Int, val count: Int, val nearFile: String,
-        val farFile: String? = null,        // older builds only: the far band was cut while recording
+        val farFile: String? = null,        // court tapped before recording: the far band, cut while recording
     )
 
     @Serializable
@@ -78,6 +84,9 @@ data class MatchManifest(
 
     /** The court is known: the far pass and everything after it can run. */
     val hasCourt: Boolean get() = courtCorners != null && band != null
+
+    /** The court was known from the start, so analysis runs it all while recording. */
+    val isLiveCourt: Boolean get() = liveCourt == true && hasCourt
 
     /** The timeline's length so far, in source frames. */
     val totalFrames: Int get() = parts.lastOrNull()?.let { it.firstSourceFrame + it.frameCount } ?: 0
@@ -109,7 +118,7 @@ data class MatchManifest(
         }
         band?.let { band ->
             require(band.x1 >= 0 && band.y1 >= 0 && band.x2 <= sourceWidth && band.y2 <= sourceHeight &&
-                band.x2 - band.x1 >= 32 && band.y2 - band.y1 >= 32, "band")
+                band.x2 - band.x1 >= minimumBand(sourceWidth) && band.y2 - band.y1 >= minimumBand(sourceHeight, 540), "band")
         }
         require(calibrationSample == null || calibrationSample in 0..100_000_000, "calibrationSample")
         require(parts.all { PART.matches(it.file) && it.firstSourceFrame >= 0 && it.frameCount >= 0 }, "parts")
@@ -131,6 +140,13 @@ data class MatchManifest(
         private val NEAR = Regex("""^proxies/near-\d{5}\.mp4$""")
         private val FAR = Regex("""^proxies/far-\d{5}\.mp4$""")
         private val VIDEO_ID = Regex("""^[A-Za-z0-9_-]{11}$""")
+
+        /**
+         * The smallest far band the app accepts, in source pixels: 8 analysis
+         * pixels (32 source pixels at 4K, 16 at 1080p), so the same court is
+         * accepted whatever the recording size.
+         */
+        fun minimumBand(sourceSize: Int, analysisSize: Int = 960): Int = 8 * sourceSize / analysisSize
 
         fun partFile(number: Int) = "part-%03d.mp4".format(number)
         fun nearFile(index: Int) = "proxies/near-%05d.mp4".format(index)

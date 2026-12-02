@@ -1,13 +1,22 @@
 // The app's pure rules, on the JVM: where parts start on the timeline, how the
-// reel's timeline segments map onto part files, and what a manifest may hold.
+// reel's timeline segments map onto part files, what a manifest may hold, and
+// the settings (recording sizes, court timing).
 package com.build2launch.anyatennis
 
+import com.build2launch.anya2.engine.FarBand
+import com.build2launch.anya2.engine.Homography
+import com.build2launch.anya2.engine.Point2
+import com.build2launch.anyatennis.app.CourtTiming
 import com.build2launch.anyatennis.app.MatchController
+import com.build2launch.anyatennis.capture.CaptureResolution
 import com.build2launch.anyatennis.output.ReelExporter
 import com.build2launch.anyatennis.storage.MatchManifest
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class AppLogicTest {
@@ -60,5 +69,79 @@ class AppLogicTest {
             manifest().copy(upload = MatchManifest.Upload(sessionURL = "https://example.com/x")).validated(id)
         }
         assertThrows(MatchManifest.Invalid::class.java) { manifest().copy(sourceFPS = Double.NaN).validated(id) }
+    }
+
+    @Test
+    fun resolutionsMapToSizeAndBitRate() {
+        assertEquals(listOf(3840, 2160, 25_000_000), CaptureResolution.UHD_4K.let { listOf(it.width, it.height, it.masterBitRate) })
+        assertEquals(listOf(1920, 1080, 10_000_000), CaptureResolution.FHD_1080.let { listOf(it.width, it.height, it.masterBitRate) })
+        assertEquals(10_000_000_000L, CaptureResolution.UHD_4K.minimumFreeBytes)   // as before settings existed
+        assertTrue(CaptureResolution.FHD_1080.minimumFreeBytes < CaptureResolution.UHD_4K.minimumFreeBytes)
+        // A recording's size back to its setting; a replayed file of another size takes the nearest.
+        assertEquals(CaptureResolution.UHD_4K, CaptureResolution.forSource(3840, 2160))
+        assertEquals(CaptureResolution.FHD_1080, CaptureResolution.forSource(1920, 1080))
+        assertEquals(CaptureResolution.FHD_1080, CaptureResolution.forSource(2704, 1520))
+        // The saved size if the camera can, else the other, else nothing.
+        val both = CaptureResolution.entries.toSet()
+        assertEquals(CaptureResolution.FHD_1080, CaptureResolution.pick(CaptureResolution.FHD_1080, both))
+        assertEquals(CaptureResolution.FHD_1080, CaptureResolution.pick(CaptureResolution.UHD_4K, setOf(CaptureResolution.FHD_1080)))
+        assertEquals(CaptureResolution.UHD_4K, CaptureResolution.pick(CaptureResolution.FHD_1080, setOf(CaptureResolution.UHD_4K)))
+        assertNull(CaptureResolution.pick(CaptureResolution.UHD_4K, emptySet()))
+    }
+
+    @Test
+    fun settingsDefaultToCourtBeforeAt4K() {
+        // Nothing saved, or a value no build writes: the defaults.
+        assertEquals(CourtTiming.BEFORE, CourtTiming.from(null))
+        assertEquals(CourtTiming.BEFORE, CourtTiming.from("sometime"))
+        assertEquals(CaptureResolution.UHD_4K, CaptureResolution.from(null))
+        assertEquals(CaptureResolution.UHD_4K, CaptureResolution.from("hd720"))
+        // The stored keys are iOS's.
+        assertEquals(listOf("before", "after"), CourtTiming.entries.map { it.key })
+        assertEquals(listOf("uhd4k", "fhd1080"), CaptureResolution.entries.map { it.key })
+        for (timing in CourtTiming.entries) assertEquals(timing, CourtTiming.from(timing.key))
+        for (size in CaptureResolution.entries) assertEquals(size, CaptureResolution.from(size.key))
+    }
+
+    @Test
+    fun courtAtCreationManifestRoundTrips() {
+        // Court tapped before recording, at 1080p: live, with far proxies.
+        val m = manifest().copy(state = MatchManifest.State.calibrated, sourceWidth = 1920, sourceHeight = 1080,
+            band = MatchManifest.Band(500, 50, 1400, 300), liveCourt = true)
+        val json = Json { encodeDefaults = true }
+        val back = Json { ignoreUnknownKeys = true }.decodeFromString(MatchManifest.serializer(),
+            json.encodeToString(MatchManifest.serializer(), m)).validated(id)
+        assertEquals(m, back)
+        assertTrue(back.isLiveCourt)
+        assertEquals(MatchManifest.farFile(1), back.segments.single().farFile)
+        // A manifest from an older build has no liveCourt: the court-after-Stop path.
+        val old = Json { ignoreUnknownKeys = true }.decodeFromString(MatchManifest.serializer(),
+            json.encodeToString(MatchManifest.serializer(), manifest()).replace(""","liveCourt":null""", ""))
+        assertNull(old.liveCourt)
+        assertFalse(old.isLiveCourt)
+        // No court, no live analysis, whatever the flag says.
+        assertFalse(m.copy(courtCorners = null, band = null).isLiveCourt)
+    }
+
+    @Test
+    fun farBandMinimumIsTheSameCourtAtBothSizes() {
+        assertEquals(32, MatchManifest.minimumBand(3840))
+        assertEquals(16, MatchManifest.minimumBand(1920))
+        assertEquals(32, MatchManifest.minimumBand(2160, 540))
+        assertEquals(16, MatchManifest.minimumBand(1080, 540))
+        // A court tapped far away, then smaller still: 4K and 1080p agree on each.
+        for (scale in listOf(1.0, 0.25, 0.08, 0.03)) {
+            val cx = 480.0; val cy = 270.0
+            val corners = listOf(Point2(100.0, 400.0), Point2(860.0, 400.0), Point2(600.0, 120.0), Point2(360.0, 120.0))
+                .map { Point2(cx + (it.x - cx) * scale, cy + (it.y - cy) * scale) }
+            val court = Homography.fromCourtCorners(corners)
+            val at4k = FarBand.from(court, 3840, 2160)
+            val at1080 = FarBand.from(court, 1920, 1080)
+            assertEquals(MatchController.bandTooSmall(at4k), MatchController.bandTooSmall(at1080), "scale $scale")
+        }
+        // A band 20 px high is fine at 1080p (10 analysis px) though it would not be at 4K.
+        val small = manifest().copy(sourceWidth = 1920, sourceHeight = 1080, band = MatchManifest.Band(900, 500, 940, 520))
+        assertEquals(small, small.validated(id))
+        assertThrows(MatchManifest.Invalid::class.java) { small.copy(sourceWidth = 3840, sourceHeight = 2160).validated(id) }
     }
 }

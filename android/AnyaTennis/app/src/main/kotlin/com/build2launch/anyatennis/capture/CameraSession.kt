@@ -1,10 +1,12 @@
-// CameraSession.kt -- the back wide camera at 4K 30 fps into the frame pipeline
+// CameraSession.kt -- the back wide camera at 4K or 1080p, 30 fps, into the frame pipeline
 // (CameraSession.swift's twin). Set up for measurement, not for pretty video:
 //   - video stabilisation OFF: it crops and shifts the picture frame to frame,
 //     which would move the court under the tapped corners
 //   - zoom 1x on the main back camera, never the ultra-wide (different geometry)
 //   - one camera stream only (the pipeline's SurfaceTexture), so every phone
-//     that offers 4K30 at all can run it; the pipeline makes every other picture
+//     that offers the size at 30 fps at all can run it; the pipeline makes every
+//     other picture
+//   - the size is a CaptureResolution (Settings); a match keeps the one it began with
 package com.build2launch.anyatennis.capture
 
 import android.annotation.SuppressLint
@@ -32,7 +34,7 @@ class CameraSession(private val context: Context) {
     class SetupError(message: String) : Exception(message)
 
     /** What the chosen camera is, decided before it opens. */
-    class Choice(val id: String, val sensorFlipped: Boolean, val clockIsBoottime: Boolean)
+    class Choice(val id: String, val resolution: CaptureResolution, val sensorFlipped: Boolean, val clockIsBoottime: Boolean)
 
     private val manager = context.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("anya.camera").apply { start() }
@@ -45,26 +47,38 @@ class CameraSession(private val context: Context) {
 
     val isOpen: Boolean get() = session != null
 
-    /** The main back camera, if it records 3840x2160 at 30 fps. */
-    fun choose(): Choice {
-        val ids = manager.cameraIdList
-        val back = ids.filter { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
-        val id = back.firstOrNull() ?: throw SetupError("No back camera found.")
+    /** The main back camera, if it records `resolution` at 30 fps. */
+    fun choose(resolution: CaptureResolution): Choice {
+        val id = backCamera() ?: throw SetupError("No back camera found.")
         val characteristics = manager.getCameraCharacteristics(id)
-        val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            ?: throw SetupError("No back camera found.")
-        val size = Size(WIDTH, HEIGHT)
+        if (!records(characteristics, resolution)) {
+            throw SetupError("This phone's camera cannot record ${resolution.label} at 30 fps.")
+        }
+        val orientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        val source = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
+        return Choice(id, resolution, sensorFlipped = orientation == 270,
+            clockIsBoottime = source == CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
+    }
+
+    /** The sizes the main back camera records at 30 fps (empty if there is none). */
+    fun supportedResolutions(): Set<CaptureResolution> = runCatching {
+        val id = backCamera() ?: return emptySet()
+        val characteristics = manager.getCameraCharacteristics(id)
+        CaptureResolution.entries.filter { records(characteristics, it) }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun backCamera(): String? = manager.cameraIdList.firstOrNull {
+        manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+    }
+
+    private fun records(characteristics: CameraCharacteristics, resolution: CaptureResolution): Boolean {
+        val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
+        val size = Size(resolution.width, resolution.height)
         val supportsSize = map.getOutputSizes(android.graphics.SurfaceTexture::class.java)?.contains(size) == true
         val fastEnough = supportsSize &&
             map.getOutputMinFrameDuration(android.graphics.SurfaceTexture::class.java, size) <= 1_000_000_000L / FPS + 1000
         val ranges = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
-        if (!fastEnough || ranges.none { it.upper >= FPS && it.lower <= FPS }) {
-            throw SetupError("This phone's camera cannot record 4K at 30 fps.")
-        }
-        val orientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        val source = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
-        return Choice(id, sensorFlipped = orientation == 270,
-            clockIsBoottime = source == CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
+        return fastEnough && ranges.any { it.upper >= FPS && it.lower <= FPS }
     }
 
     /** Open `choice` and stream into `target` (the pipeline's input surface). */
@@ -93,7 +107,7 @@ class CameraSession(private val context: Context) {
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(session: CameraCaptureSession) { continuation.resume(session) }
                     override fun onConfigureFailed(session: CameraCaptureSession) {
-                        continuation.resumeWithException(SetupError("The camera refused 4K at 30 fps."))
+                        continuation.resumeWithException(SetupError("The camera refused ${choice.resolution.label} at 30 fps."))
                     }
                 }))
         }
@@ -122,8 +136,6 @@ class CameraSession(private val context: Context) {
     }
 
     companion object {
-        const val WIDTH = 3840
-        const val HEIGHT = 2160
         const val FPS = 30
     }
 }

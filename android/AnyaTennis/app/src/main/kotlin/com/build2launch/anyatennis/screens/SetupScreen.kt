@@ -1,7 +1,8 @@
 // SetupScreen.kt -- before recording (SetupView.swift's twin): aim the camera so
-// the whole court is in the picture, then Start recording. Nothing to tap here:
-// the court corners are tapped after Stop, on a frame of the recording, when the
-// phone is back in reach.
+// the whole court is in the picture. Then, by the Settings court timing:
+//   before   Next: tap the corners on the live preview (CalibrateScreen)
+//   after    Start recording; the corners are tapped after Stop, on a frame of
+//            the recording, when the phone is back in reach
 package com.build2launch.anyatennis.screens
 
 import androidx.compose.foundation.Canvas
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material3.Text
@@ -38,10 +40,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.build2launch.anyatennis.app.AppModel
+import com.build2launch.anyatennis.app.CourtTiming
 
 @Composable
 fun SetupScreen(model: AppModel) {
     var working by remember { mutableStateOf(false) }
+    val courtFirst = model.settings.courtTiming == CourtTiming.BEFORE
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         CameraPreview(model.pipeline)
         // Faint rule-of-thirds lines, to level the camera against the baseline.
@@ -62,19 +66,29 @@ fun SetupScreen(model: AppModel) {
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text("Get the whole court in the picture", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                    Text("Both baselines and all four singles corners. You'll tap the corners after the match.",
+                    Text(if (courtFirst) "Both baselines and all four singles corners. You'll tap the corners next."
+                         else "Both baselines and all four singles corners. You'll tap the corners after the match.",
                         color = Theme.secondary, fontSize = 15.sp, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.size(40.dp))
             }
             Spacer(Modifier.weight(1f))
-            PrimaryButton(
-                "Start recording",
-                onClick = { working = true; model.startMatch().invokeOnCompletion { working = false } },
-                icon = Icons.Filled.FiberManualRecord, tint = Theme.record, large = true, enabled = !working,
-                modifier = Modifier.align(Alignment.CenterHorizontally).shadow(12.dp, CircleShape),
-            )
+            if (courtFirst) {
+                PrimaryButton(
+                    "Next: mark the court",
+                    onClick = { model.showCalibrate() },
+                    icon = Icons.AutoMirrored.Filled.ArrowForward, large = true,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).shadow(12.dp, CircleShape),
+                )
+            } else {
+                PrimaryButton(
+                    "Start recording",
+                    onClick = { working = true; model.startMatch().invokeOnCompletion { working = false } },
+                    icon = Icons.Filled.FiberManualRecord, tint = Theme.record, large = true, enabled = !working,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).shadow(12.dp, CircleShape),
+                )
+            }
         }
     }
 }
