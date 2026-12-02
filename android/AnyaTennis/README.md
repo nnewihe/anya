@@ -9,13 +9,34 @@ the same fixtures and tolerances. Published on Google Play as `com.build2launch.
 | **`:engine`** | anya2 stages 5–8 (tracks → end signals → detectors → reel), batch and live. Pure Kotlin, no Android. | **done: matches Python main exactly; live equals batch** |
 | **`:perception`** | the pure half of Anya2Perception: decode, greyscale, letterbox, pose decode + NMS, the two passes, camera-track rules, perception log, live match analysis. Pure Kotlin. | **done: decode/grey/letterbox bit-exact with Python; live match = batch** |
 | `:app` perception runtime | LiteRT `PoseRunner`, OpenCV 4.12 `OpenCvOps` | done |
-| `:app` | record (near pass live) → Stop → tap the court on a recorded frame → far pass + camera track (`CourtFinisher`) → reel, gallery/share/YouTube | built; emulator replay end to end |
+| `:app` | Settings (court before/after, 4K/1080p) → record (court before: everything live; court after: near pass live) → Stop → (court after: tap the court on a recorded frame) → far pass + camera track for what is left (`CourtFinisher`) → reel, gallery/share/YouTube | built; emulator replay end to end |
+
+## Settings
+
+The gear on Home opens Settings (`SettingsScreen`), stored in `SharedPreferences("settings")` with the iOS key names (`AppSettings`):
+
+| Key | Values | Default |
+|---|---|---|
+| `courtTiming` | `before` (tap the corners on the live preview; everything is analysed while recording) · `after` (tap them after Stop) | `before` |
+| `resolution` | `uhd4k` (3840×2160, master 25 Mbps, ~15 GB/h) · `fhd1080` (1920×1080, master 10 Mbps, ~8 GB/h) | `uhd4k` |
+
+- A match takes both when it is created and keeps them: its manifest's `sourceWidth/Height` say the size, and `liveCourt: true` says the court was tapped before recording. Resuming a paused match reopens the camera at its own size.
+- A size the back camera can't record at 30 fps is disabled ("Not supported on this phone"). If the saved one isn't supported, new matches fall back to the other (`CaptureResolution.pick`).
+- The far-band minimum is 8 analysis pixels (32 source px at 4K, 16 at 1080p), so both sizes accept the same courts.
+
+## Court before recording (default)
+
+Setup → **Calibrate** → Record. `CalibrateScreen` takes the four taps on the live preview (`PreviewMapping`); at Start recording `pipeline.grabNear()` gives the reference frame and `MatchController.create(corners, frame, …)` makes a `calibrated`, `liveCourt` match.
+
+- **While recording:** the master, the 960×540 near proxy and the far-band proxy (`ProxyRecorder.BandRect`, native resolution, key frames shared with the near stream so segments cut together). `AnalysisScheduler` runs, per sample, `NearPass` → `perception.log`, then `FarPass` (on `anya.pose.far`) and `LiveMatchAnalysis.add` with the camera frame → `finish.log`, in the format `CourtFinisher` writes. The record screen shows the court outline and "near · far" player counts.
+- **At Stop:** the scheduler drains any heat backlog, then `CourtFinisher` replays both logs (`DeferredLog`) and finds nothing left to decode, so the reel follows in seconds. A gap (a kill mid-recording) is filled from the master as in the after-Stop flow, so there is one finish path.
+- If the court is re-tapped after Stop (the reference frame couldn't anchor the camera track), the match drops `liveCourt` and finishes as an after-Stop match.
 
 ## Court after Stop
 
-As on iOS (see its README, "Court after Stop"), the four singles corners are tapped **after Stop**, on a frame of the recording: once the phone is up on a tripod or the fence its screen is out of reach.
+As on iOS (see its README, "Court after Stop"), with `courtTiming = after` the four singles corners are tapped **after Stop**, on a frame of the recording: once the phone is up on a tripod or the fence its screen is out of reach.
 
-- **While recording:** the 4K master and a 960×540 near proxy. `AnalysisScheduler` runs the near pose pass live into `perception.log`. No far proxy is recorded, because the far band comes from the corners.
+- **While recording:** the master and a 960×540 near proxy. `AnalysisScheduler` runs the near pose pass live into `perception.log`. No far proxy is recorded, because the far band comes from the corners.
 - **After Stop:**
   - The match waits for its court (`needsCourt`).
   - `CourtTapScreen` shows a near-proxy frame from the middle of the match, with a slider to pick another. That frame becomes the camera track's reference.
@@ -89,10 +110,10 @@ change and that `finish()` equals `runBatch` with the finished track.
 
 ## `:app` (the Android app)
 
-Port of `ios/AnyaTennis/AnyaTennis`: `app/` (AppModel, MatchController, RecordingService), `capture/` (Camera2 4K30 → one GL pipeline → HEVC master in a fragmented MP4, 960x540 near and native far-band H.264 proxies in 2 s segments), `analysis/` (AnalysisScheduler, LiteRT pose, OpenCV 4.12 through JNI in `src/main/cpp`), `output/` (passthrough reel, Gallery, hidden YouTube), `screens/` (Compose), `storage/`.
+Port of `ios/AnyaTennis/AnyaTennis`: `app/` (AppModel, MatchController, RecordingService), `capture/` (Camera2 4K30 or 1080p30 → one GL pipeline → HEVC master in a fragmented MP4, 960x540 near and native far-band H.264 proxies in 2 s segments), `analysis/` (AnalysisScheduler, LiteRT pose, OpenCV 4.12 through JNI in `src/main/cpp`), `output/` (passthrough reel, Gallery, hidden YouTube), `screens/` (Compose), `storage/`.
 
 - The pose model `app/src/main/assets/pose.tflite` is git-ignored; make it with `ios/AnyaTennis/tools/export_pose_tflite.py`.
-- Debug replay through the real recording path: copy a clip into the app's files (`adb shell run-as com.build2launch.anyatennis cp /data/local/tmp/x.mp4 files/x.mp4`), then `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es replay /data/data/com.build2launch.anyatennis/files/x.mp4 --es corners x1,y1,...,x4,y4 --ef speed 0`.
+- Debug replay through the real recording path: copy a clip into the app's files (`adb shell run-as com.build2launch.anyatennis cp /data/local/tmp/x.mp4 files/x.mp4`), then `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es replay /data/data/com.build2launch.anyatennis/files/x.mp4 --es corners x1,y1,...,x4,y4 --ef speed 0`. It follows the court-timing setting: `before` applies the corners to the file's first frame at create time (all analysed live) and logs the seconds from Stop to the reel; `after` taps them on the recorded frame nearest 10 s after Stop.
 - Re-run Finish on a match (restores from its perception log, no pose; cuts the reel again): `adb shell am start -n com.build2launch.anyatennis/.app.MainActivity --es refinish <match id>`. Debug builds log each segment's stage times (`AnyaAnalysis`) and the reel segments and cut time (`AnyaMatch`).
 - Timing: debuggable ART runs the Kotlin loops several times slower, so time on the `bench` build (release code, debug key, package `.bench`): `./gradlew :app:assembleBench`, install, `adb shell cmd package compile -m speed -f com.build2launch.anyatennis.bench`, then `adb shell am start-foreground-service -n com.build2launch.anyatennis.bench/com.build2launch.anyatennis.BenchService` and read `AnyaBench` in logcat. Pixel 9 Pro, 1080p match, run as a service behind another app: the two passes overlapped on the GPU take 69 ms per sample (14.4 samples/s; live needs 15), GPU-bound (the interpreters alone are 52 ms). Before the speed-ups it was 118 ms one after the other. XNNPACK on the CPU is 5-10x slower than the GPU and gains nothing from more threads, so a pass moved to the CPU only slows things down.
 - The arm64 emulator on Apple silicon kills XNNPACK with SIGILL, so on the emulator pose runs on the plain CPU kernels (slow). Real phones use the GPU delegate, else XNNPACK.

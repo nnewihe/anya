@@ -1,8 +1,9 @@
 // MasterRecorder.kt -- the full-quality recording of one part (MasterRecorder.swift's
-// twin): 4K HEVC at 25 Mbps with a key frame every second, plus AAC mono 48 kHz at
-// 96 kbps, in a FRAGMENTED MP4 (Media3 FragmentedMp4Muxer, 2 s fragments): if the
-// app is killed, the file still plays up to the last fragment, so a crash costs
-// seconds of the match, not the match.
+// twin): HEVC at the CaptureResolution's bit rate (25 Mbps at 4K, 10 at 1080p)
+// with a key frame every second, plus AAC mono 48 kHz at 96 kbps, in a
+// FRAGMENTED MP4 (Media3 FragmentedMp4Muxer, 2 s fragments): if the app is
+// killed, the file still plays up to the last fragment, so a crash costs seconds
+// of the match, not the match.
 package com.build2launch.anyatennis.capture
 
 import android.annotation.SuppressLint
@@ -33,6 +34,8 @@ class MasterRecorder(
     val width: Int,
     val height: Int,
     val fps: Double,
+    /** The video bit rate (CaptureResolution.masterBitRate). */
+    private val bitRate: Int,
     withAudio: Boolean,
     /** Camera timestamps are on CLOCK_BOOTTIME (SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME), else CLOCK_MONOTONIC. */
     private val cameraClockIsBoottime: Boolean,
@@ -67,7 +70,7 @@ class MasterRecorder(
     init {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 25_000_000)            // ~11 GB an hour; ~15 with the proxies
+            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)               // 4K: ~11 GB an hour; ~15 with the proxies
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps.toInt())
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)              // key frame every second: tight passthrough cuts

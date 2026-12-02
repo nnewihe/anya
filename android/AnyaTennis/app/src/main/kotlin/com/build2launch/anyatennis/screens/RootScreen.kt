@@ -65,7 +65,9 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
         when (val screen = model.screen) {
             AppModel.Screen.Home -> HomeScreen(model, requestPermissions)
             AppModel.Screen.List -> MatchListScreen(model, requestPermissions)
+            AppModel.Screen.Settings -> SettingsScreen(model)
             AppModel.Screen.Setup -> SetupScreen(model)
+            AppModel.Screen.Calibrate -> CalibrateScreen(model)
             AppModel.Screen.Court -> CourtTapScreen(model)
             AppModel.Screen.Record -> RecordScreen(model)
             AppModel.Screen.Paused -> PausedScreen(model)
@@ -75,7 +77,8 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
     }
     // Back goes where the screen's own back button goes.
     when (model.screen) {
-        AppModel.Screen.List, AppModel.Screen.Setup -> BackHandler { model.showHome() }
+        AppModel.Screen.List, AppModel.Screen.Setup, AppModel.Screen.Settings -> BackHandler { model.showHome() }
+        AppModel.Screen.Calibrate -> BackHandler { model.backToSetup() }
         AppModel.Screen.Court -> BackHandler { model.showMatches() }
         is AppModel.Screen.Detail -> BackHandler { model.showMatches() }
         else -> {}
