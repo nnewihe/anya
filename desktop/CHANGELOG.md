@@ -8,7 +8,22 @@ person using it. The engineering detail belongs in `version.py`'s comments.
 Newest first. Add a section here *before* running `release.sh`; it refuses to
 release a version it can't find a section for.
 
-## 0.2.1
+## 0.2.2
+
+- **A free plan.** Signing in is now enough to use Anya Tennis: without
+  Premium you get 1 free match every 2 months, shared with the iPhone and
+  Android apps. Building a reel or a scoreboard video of the same match counts
+  once. When your free match is used, the app tells you the date of the next
+  one and offers Premium.
+- **14 days free** when you start a Premium subscription for the first time.
+- **Premium bought on your phone works here.** If you subscribed through the
+  App Store or Google Play, the Account window says so and links to where you
+  manage it.
+- **Redeem a gift code** from the Account window.
+- To count free matches the app sends a random match number — never your
+  video, its name, or any results. Premium users who are offline keep working
+  exactly as before.
+
 
 - **Sign in with Google now works on Windows.** On a PC it failed every time
   with "Something went wrong. Please try again." — after you had already picked

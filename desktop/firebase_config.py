@@ -107,6 +107,10 @@ PRIVACY_URL = "https://nnewihe.github.io/anya/privacy.html"
 PRICE_ANNUAL_DISPLAY = "$40 / year"
 PRICE_MONTHLY_DISPLAY = "$5 / month"
 REFUND_WINDOW_DAYS = 14
+# The free tier and the trial. Both are enforced server-side (claimMatch and
+# createCheckoutSession); these are only for the copy.
+TRIAL_DAYS = 14
+FREE_MATCH_EVERY = "1 free match every 2 months"
 
 
 def is_configured() -> bool:

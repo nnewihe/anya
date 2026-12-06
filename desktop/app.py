@@ -62,6 +62,7 @@ import authworker
 from account_dialog import AccountDialog
 from entitlement import EntState
 from gate_screen import GateScreen
+from match_gate import MatchGate
 
 # Where the Download button sends a tester. The landing page rather than the
 # GitHub release: it carries the install steps and the Apple-silicon-only
@@ -113,7 +114,11 @@ class RallyDetectorApp(QMainWindow):
         self.resize(1240, 920)
 
         self._session = None      # authstore.Session once signed in
+        self._result = None       # the Entitlement the app is running under
         self._app_page = None     # the QTabWidget, built lazily by _show_app
+        # One claimMatch before each render; kept told about the state below.
+        self._match_gate = MatchGate(self)
+        self._match_gate.subscribe_requested.connect(self._show_plans)
         self._setup_ui()
 
         # Held until the thread's `finished` fires — see UpdateChecker's
@@ -152,8 +157,13 @@ class RallyDetectorApp(QMainWindow):
         worker.finished.connect(self._clear_ent_worker)
         return worker
 
-    def _on_entitlement(self, result, session):
+    def _set_entitlement(self, result, session):
+        self._result = result
         self._session = session
+        self._match_gate.update(result.state, session)
+
+    def _on_entitlement(self, result, session):
+        self._set_entitlement(result, session)
         logging.getLogger("anya_tennis").info(
             "entitlement at launch: %s (%s)", result.state.value, result.reason)
         if result.state.allows_app:
@@ -172,13 +182,29 @@ class RallyDetectorApp(QMainWindow):
         self._ent_worker = None
 
     def _show_gate(self, result, session):
+        self._set_entitlement(result, session)
         self._gate.apply_state(result, session)
         self._stack.setCurrentWidget(self._gate)
         self._account_btn.setVisible(session is not None)
 
     def _on_gate_entitled(self, result, session):
-        self._session = session
+        self._set_entitlement(result, session)
         self._show_app()
+
+    def _show_plans(self):
+        """Pricing, opened from inside the app (a refused free match, or the
+        account dialog). The gate's Back link returns here."""
+        if self._session is None:
+            return
+        self._gate.show_plans(self._session, self._result)
+        self._stack.setCurrentWidget(self._gate)
+
+    def _on_gate_back(self):
+        self._show_app()
+
+    def _on_gate_signed_out(self):
+        self._set_entitlement(_FakeResult(EntState.SIGNED_OUT), None)
+        self._account_btn.setVisible(False)
 
     def _show_app(self):
         """Build the two tabs, importing them for the first time.
@@ -219,8 +245,8 @@ class RallyDetectorApp(QMainWindow):
             }}
             QTabBar::tab:selected {{ color: {YELLOW}; border-bottom: 2px solid {YELLOW}; }}
         """)
-        highlight_tab = HighlightReelTab()
-        scoreboard_tab = ScoreboardTab()
+        highlight_tab = HighlightReelTab(match_gate=self._match_gate)
+        scoreboard_tab = ScoreboardTab(match_gate=self._match_gate)
         tabs.addTab(highlight_tab, "HIGHLIGHT REEL")
         tabs.addTab(scoreboard_tab, "SCOREBOARD")
 
@@ -249,8 +275,14 @@ class RallyDetectorApp(QMainWindow):
         dialog = AccountDialog(self._session, self)
         dialog.exec()
         if dialog.signed_out:
-            self._session = None
             self._show_gate(_FakeResult(EntState.SIGNED_OUT), None)
+            return
+        if dialog.entitlement is not None:
+            # A gift code was redeemed and the token refreshed: run under the
+            # new claim from the next render on.
+            self._set_entitlement(dialog.entitlement, self._session)
+        if dialog.wants_plans:
+            self._show_plans()
 
     # ── UI construction ────────────────────────────────────────────────────
 
@@ -297,6 +329,8 @@ class RallyDetectorApp(QMainWindow):
 
         self._gate = GateScreen()
         self._gate.entitled.connect(self._on_gate_entitled)
+        self._gate.back.connect(self._on_gate_back)
+        self._gate.signed_out.connect(self._on_gate_signed_out)
         self._stack.addWidget(self._gate)
 
         self._loading = QLabel("Starting up…")

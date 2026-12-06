@@ -396,7 +396,7 @@ class CheckoutPollWorker(_Worker):
                 session = _session_from(result, previous=self._session)
                 self._session = session
                 found = ent_mod.evaluate(session, online_ok=True)
-                if found.allows_app:
+                if found.is_premium:
                     logger().info("entitlement appeared after checkout")
                     self.done.emit(found, session)
                     return
@@ -453,3 +453,80 @@ def cancel_and_refund(parent, session, on_done, on_failed):
 def revoke_sessions(parent, session, on_done, on_failed):
     return _start(AccountWorker(parent, functions_client.revoke_sessions, session),
                   on_failed, done=on_done)
+
+
+# ── Premium: one claim per match, gift codes ───────────────────────────────
+
+class ClaimMatchWorker(_Worker):
+    """match_claim.claim() off the GUI thread. Emits a match_claim.Outcome.
+
+    Started by the Build / Render button BEFORE a render begins, and never
+    from inside one -- see entitlement.py's docstring.
+    """
+
+    done = pyqtSignal(object)
+
+    def __init__(self, parent, state, session, match_id):
+        super().__init__(parent)
+        self._state, self._session, self._match_id = state, session, match_id
+
+    def work(self):
+        import match_claim
+        self.done.emit(match_claim.claim(
+            self._state, self._session, self._match_id, token_fn=fresh_id_token))
+
+
+def claim_match(parent, state, session, match_id, on_done, on_failed):
+    return _start(ClaimMatchWorker(parent, state, session, match_id),
+                  on_failed, done=on_done)
+
+
+def redeem_and_refresh(session, code, redeem=None, refresh=None):
+    """Redeem a gift code, then refresh the token so the new claim is in it.
+
+    Pure (no Qt), so the tests can drive it. Returns (result, Entitlement).
+    Raises functions_client.FunctionError / auth.AuthError for the caller to
+    word. The refresh is what makes the gift take effect on THIS machine
+    straight away: custom claims are baked in when a token is minted.
+    """
+    redeem = redeem or functions_client.redeem_gift_code
+    refresh = refresh or auth.refresh
+    result = redeem(fresh_id_token(session), code)
+    fresh = refresh(session.refresh_token)
+    session.refresh_token = fresh["refresh_token"]
+    session.last_id_token = fresh["id_token"]
+    session.uid = fresh["uid"] or session.uid
+    session.email = fresh["email"] or session.email
+    session.offline_launches = 0
+    authstore.touch_clock(session)
+    authstore.save(session)
+    return result, ent_mod.evaluate(session, online_ok=True)
+
+
+def gift_error_message(exc):
+    status = getattr(exc, "status", None)
+    if status == "not-found":
+        return "That code wasn't recognised. Check it and try again."
+    if status == "failed-precondition":
+        return getattr(exc, "message", "") or "That code has already been used or isn't active yet."
+    return getattr(exc, "message", "") or str(exc)
+
+
+class RedeemWorker(_Worker):
+    done = pyqtSignal(object, object)   # (result dict, Entitlement)
+
+    def __init__(self, parent, session, code):
+        super().__init__(parent)
+        self._session, self._code = session, code
+
+    def work(self):
+        try:
+            result, ent = redeem_and_refresh(self._session, self._code)
+        except (functions_client.FunctionError, auth.AuthError) as exc:
+            self.failed.emit(gift_error_message(exc))
+            return
+        self.done.emit(result, ent)
+
+
+def redeem_gift_code(parent, session, code, on_done, on_failed):
+    return _start(RedeemWorker(parent, session, code), on_failed, done=on_done)

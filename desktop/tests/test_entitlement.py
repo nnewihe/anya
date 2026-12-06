@@ -37,12 +37,12 @@ def test_session_without_refresh_token_is_signed_out():
 def test_session_without_a_token_is_unentitled():
     s = make_session()
     s.last_id_token = ""
-    assert state(s) is EntState.UNENTITLED
+    assert state(s) is EntState.FREE
 
 
 def test_token_without_entitlement_claim_is_unentitled():
     s = make_session(claims=make_claims(ent=None))
-    assert state(s) is EntState.UNENTITLED
+    assert state(s) is EntState.FREE
 
 
 def test_verified_online_is_entitled():
@@ -149,31 +149,41 @@ def test_token_without_iat_is_expired_offline():
 
 def test_token_from_another_project_is_unentitled():
     s = make_session(claims=make_claims(iss="https://securetoken.google.com/someone-else"))
-    assert state(s) is EntState.UNENTITLED
+    assert state(s) is EntState.FREE
 
 
 def test_token_for_another_uid_is_unentitled():
     s = make_session(uid="uid-123", claims=make_claims(uid="uid-999"))
-    assert state(s) is EntState.UNENTITLED
+    assert state(s) is EntState.FREE
 
 
 def test_garbage_token_is_unentitled_not_a_crash():
     s = make_session()
     s.last_id_token = "not.a.jwt"
-    assert state(s) is EntState.UNENTITLED
+    assert state(s) is EntState.FREE
 
 
 # ── The property the app actually asks ─────────────────────────────────────
 
-@pytest.mark.parametrize("st,allowed", [
-    (EntState.ENTITLED, True),
-    (EntState.GRACE, True),
-    (EntState.SIGNED_OUT, False),
-    (EntState.UNENTITLED, False),
-    (EntState.EXPIRED, False),
+# Since the free tier, signing in is the gate: every signed-in state opens the
+# app, and the server rules on each match (match_claim). is_premium is the
+# narrower question -- skip the quota -- and what the checkout poll waits on.
+@pytest.mark.parametrize("st,allowed,premium", [
+    (EntState.ENTITLED, True, True),
+    (EntState.GRACE, True, True),
+    (EntState.SIGNED_OUT, False, False),
+    (EntState.FREE, True, False),
+    (EntState.EXPIRED, True, False),
 ])
-def test_allows_app(st, allowed):
+def test_allows_app(st, allowed, premium):
     assert st.allows_app is allowed
+    assert st.is_premium is premium
+
+
+def test_a_signed_in_account_without_premium_is_free_and_opens_the_app():
+    ent = evaluate(make_session(ent=None), now=NOW, online_ok=True)
+    assert ent.state is EntState.FREE
+    assert ent.allows_app and not ent.is_premium
 
 
 def test_plan_and_expiry_survive_into_the_result():
@@ -259,4 +269,4 @@ def test_verify_online_with_no_session_is_signed_out():
 def test_refresh_that_reports_no_entitlement_is_unentitled():
     s = make_session()
     ent, _ = E.verify_online(s, opener=_refreshed(ent=None), now=NOW)
-    assert ent.state is EntState.UNENTITLED
+    assert ent.state is EntState.FREE

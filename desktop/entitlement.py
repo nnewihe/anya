@@ -12,6 +12,10 @@ dropped would be worse than no subscription check at all. So:
     on screen, a render finishes.
   * A verified user keeps working offline for GRACE_DAYS after their last
     successful check.
+  * Since the free tier (one match per rolling 60 days), signing in is enough
+    to open the app; the per-match decision is match_claim.claim(), a single
+    call made before a render starts and never during one. Premium users who
+    are offline under grace skip that call entirely.
 
 Where the grace window starts is the interesting part. It is NOT a timestamp
 this app writes down — that would be a number in a JSON file, and moving it
@@ -55,13 +59,28 @@ MAX_OFFLINE_LAUNCHES = 30
 
 class EntState(enum.Enum):
     SIGNED_OUT = "signed_out"      # no session at all
-    UNENTITLED = "unentitled"      # signed in, never subscribed
+    FREE = "free"                  # signed in, no Premium claim (never subscribed)
     ENTITLED = "entitled"          # verified online, currently paid
     GRACE = "grace"                # can't reach the server, still inside grace
     EXPIRED = "expired"            # subscription lapsed, or grace ran out
 
     @property
     def allows_app(self):
+        """Whether the app shell opens.
+
+        Since the free tier, every signed-in state does: a FREE or EXPIRED
+        account may still make one reel per rolling 60 days. Whether a
+        particular match may be processed is the server's call, made once per
+        match by match_claim.claim() BEFORE the render starts -- never here.
+        """
+        return self is not EntState.SIGNED_OUT
+
+    @property
+    def is_premium(self):
+        """Paid (or gifted, or comped) and trusted right now, online or under
+        grace. This is the test for "skip the free-match quota", and the one
+        the post-checkout poll waits on -- allows_app is true for a free
+        account, so it would end the poll before the payment landed."""
         return self in (EntState.ENTITLED, EntState.GRACE)
 
 
@@ -77,6 +96,10 @@ class Entitlement:
     @property
     def allows_app(self):
         return self.state.allows_app
+
+    @property
+    def is_premium(self):
+        return self.state.is_premium
 
     def __repr__(self):
         return f"<Entitlement {self.state.value} plan={self.plan} reason={self.reason!r}>"
@@ -118,7 +141,7 @@ def evaluate(session, now=None, online_ok=False):
     claims = claims_of(session)
     if claims is None:
         # Signed in as far as we know, but with nothing to prove entitlement.
-        return Entitlement(EntState.UNENTITLED, reason="no usable token")
+        return Entitlement(EntState.FREE, reason="no usable token")
 
     ent = claims.get("ent")
     ent_exp = claims.get("entExp")
@@ -126,7 +149,7 @@ def evaluate(session, now=None, online_ok=False):
     iat = claims.get("iat")
 
     if not ent or not isinstance(ent_exp, (int, float)):
-        return Entitlement(EntState.UNENTITLED, plan=plan, reason="no entitlement claim")
+        return Entitlement(EntState.FREE, plan=plan, reason="no entitlement claim")
     ent_exp = int(ent_exp)
 
     # A subscription that has run out is expired whether we are online or not.

@@ -177,10 +177,15 @@ class HighlightReelTab(QWidget):
     just the rallies.
     """
 
-    def __init__(self):
+    def __init__(self, match_gate=None):
         super().__init__()
         self._worker      = None
         self._join_worker = None
+        # match_gate.MatchGate from app.py: one claimMatch call per match,
+        # made in _on_detect BEFORE anything starts and never during a run.
+        # None (a bare tab, as in a dev harness) means no gate.
+        self._match_gate  = match_gate
+        self._claiming    = False
         # The chapter files the tester picked, in recording order.  Empty
         # means "whatever is typed in the line edit", which is still the
         # normal single-video case.
@@ -405,7 +410,8 @@ class HighlightReelTab(QWidget):
 
     def _refresh_detect_btn(self, text=None):
         enabled = (bool(self._video_edit.text().strip())
-                   and self._worker is None and self._join_worker is None)
+                   and self._worker is None and self._join_worker is None
+                   and not self._claiming)
         self._detect_btn.setEnabled(enabled)
         self._detect_btn.setStyleSheet(primary_btn_css(enabled=enabled))
 
@@ -421,6 +427,34 @@ class HighlightReelTab(QWidget):
                 else "Please select a valid video file.", error=True)
             return
 
+        if self._match_gate is None:
+            self._start_run(videos)
+            return
+
+        # The free-tier check: one claimMatch call, on a worker thread, before
+        # the run starts -- see match_claim.py. Nothing below this point (and
+        # nothing in the render itself) asks again, so a reel that has started
+        # always finishes, network or not.
+        self._claiming = True
+        self._refresh_detect_btn()
+        self._detect_btn.setText("CHECKING…")
+        self._set_status("Checking your plan…")
+
+        def _allowed():
+            self._claiming = False
+            self._detect_btn.setText(self._action_text())
+            self._start_run(videos)
+
+        def _refused(message):
+            self._claiming = False
+            self._detect_btn.setText(self._action_text())
+            self._refresh_detect_btn()
+            self._set_status(message, error=True)
+
+        self._match_gate.request(self, videos[0], _allowed, _refused)
+
+    def _start_run(self, videos):
+        """Start a run that has passed validation and the match claim."""
         # Everything that is named after "the input" is named after the FIRST
         # chapter, never the join: the join lives in tmp_anya, which this run
         # deletes on its way out, so defaulting the reel into it would throw

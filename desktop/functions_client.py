@@ -118,3 +118,23 @@ def cancel_and_refund(id_token, opener=None):
 def revoke_sessions(id_token, opener=None):
     """Sign out everywhere: invalidates every refresh token for the account."""
     return call("revokeSessions", id_token, opener=opener)
+
+
+# ── Premium across platforms ───────────────────────────────────────────────
+
+def claim_match(id_token, match_id, platform="desktop", opener=None):
+    """Ask whether this match may be processed. Returns the whole dict:
+    {ok: True, unlimited?, free?, nextFreeAt?} or {ok: False, nextFreeAt}.
+
+    Sends a random match id and a platform tag and nothing else -- no video,
+    no results, no file name. Idempotent per match id on the server, so a
+    retry (or a re-render of the same match) never spends a second free match.
+    """
+    return call("claimMatch", id_token,
+                {"matchId": match_id, "platform": platform}, opener=opener)
+
+
+def redeem_gift_code(id_token, code, opener=None):
+    """Returns {months, until}. Raises FunctionError("not-found") for an
+    unknown code, ("failed-precondition") for a used or inactive one."""
+    return call("redeemGiftCode", id_token, {"code": code}, opener=opener)

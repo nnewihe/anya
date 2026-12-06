@@ -39,9 +39,13 @@ from theme import (
 
 
 class GateScreen(QWidget):
-    """Emits `entitled(Entitlement, Session)` when the app should be shown."""
+    """Emits `entitled(Entitlement, Session)` when the app should be shown,
+    and `back` when a free user who opened the plans from the app leaves them
+    without paying."""
 
     entitled = pyqtSignal(object, object)
+    back = pyqtSignal()
+    signed_out = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -60,14 +64,24 @@ class GateScreen(QWidget):
         self._session = session
         state = result.state
 
+        # Since the free tier, signing in is the whole gate: a FREE or EXPIRED
+        # account opens the app and the server rules on each match (see
+        # match_claim.py). The plans are reached from the app instead, via
+        # show_plans().
         if state is EntState.SIGNED_OUT:
             self._show_signed_out()
-        elif state is EntState.UNENTITLED:
-            self._show_pricing("Choose a plan to start using Anya Tennis.")
-        elif state is EntState.EXPIRED:
-            self._show_pricing(self._expiry_copy(result))
         else:
             self.entitled.emit(result, session)
+
+    def show_plans(self, session, result=None):
+        """The pricing page, opened from inside the app by a free user."""
+        self._session = session
+        self._set_status("")
+        blurb = (self._expiry_copy(result) if result is not None
+                 and result.state is EntState.EXPIRED else
+                 f"Premium makes unlimited reels. The free plan is "
+                 f"{cfg.FREE_MATCH_EVERY}.")
+        self._show_pricing(blurb)
 
     def _expiry_copy(self, result):
         if result.reason == "clock rolled back":
@@ -76,7 +90,8 @@ class GateScreen(QWidget):
         if "grace" in result.reason or "offline" in result.reason:
             return ("You've been offline for a while. Connect to the internet "
                     "once to keep using Anya Tennis.")
-        return "Your subscription has ended. Renew to keep making reels."
+        return ("Your subscription has ended. You're on the free plan — "
+                f"{cfg.FREE_MATCH_EVERY}. Renew for unlimited reels.")
 
     # ── Layout ─────────────────────────────────────────────────────────────
 
@@ -244,8 +259,10 @@ class GateScreen(QWidget):
         lay.addWidget(self._monthly_btn)
 
         promise = QLabel(
-            f"Cancel within {cfg.REFUND_WINDOW_DAYS} days for a full refund — "
-            "one button, no email required.")
+            f"{cfg.TRIAL_DAYS} days free for new subscribers — cancel before "
+            "then and you aren't charged. After that, cancel within "
+            f"{cfg.REFUND_WINDOW_DAYS} days of your first payment for a full "
+            "refund.")
         promise.setWordWrap(True)
         promise.setStyleSheet(
             f"color: {YELLOW}; font-size: 11px; background: transparent;")
@@ -264,6 +281,13 @@ class GateScreen(QWidget):
         self._recheck_btn.setVisible(False)
         self._recheck_btn.clicked.connect(self._start_polling)
         lay.addWidget(self._recheck_btn)
+
+        self._back_btn = QPushButton("Not now — back to the app")
+        self._back_btn.setStyleSheet(self._link_css())
+        self._back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._back_btn.setFlat(True)
+        self._back_btn.clicked.connect(self._go_back)
+        lay.addWidget(self._back_btn)
 
         self._signout_btn = QPushButton("Sign out")
         self._signout_btn.setStyleSheet(self._link_css())
@@ -292,8 +316,9 @@ class GateScreen(QWidget):
         self._pricing.setVisible(False)
         self._heading.setText("CREATE AN ACCOUNT" if self._create_mode else "SIGN IN")
         self._blurb.setText(
-            f"{cfg.PRICE_ANNUAL_DISPLAY} or {cfg.PRICE_MONTHLY_DISPLAY}. "
-            f"Full refund within {cfg.REFUND_WINDOW_DAYS} days.")
+            f"Free: {cfg.FREE_MATCH_EVERY}. Premium: unlimited reels, "
+            f"{cfg.PRICE_ANNUAL_DISPLAY} or {cfg.PRICE_MONTHLY_DISPLAY}, "
+            f"{cfg.TRIAL_DAYS} days free to start.")
         # A build made from a checkout without desktop/oauth_client.py can do
         # email sign-in but not Google. Hide the button rather than offering
         # one that always fails — see oauth_client.example.py.
@@ -385,6 +410,12 @@ class GateScreen(QWidget):
             self._on_checkout_url, self._on_auth_failed)
         self._worker.finished.connect(self._release_worker)
 
+    def _go_back(self):
+        # Polling is left running on purpose: someone who paid in the browser
+        # and came straight back to the app still gets Premium the moment the
+        # webhook lands (entitled -> app.py updates the match gate).
+        self.back.emit()
+
     def _sign_out(self):
         import authstore
         authstore.clear()
@@ -392,8 +423,10 @@ class GateScreen(QWidget):
         self._create_mode = False
         self._email.clear()
         self._password.clear()
+        self._stop_polling()
         self._show_signed_out()
         self._set_status("")
+        self.signed_out.emit()
 
     def _start_polling(self):
         if self._session is None:

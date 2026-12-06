@@ -125,8 +125,11 @@ class _RenderWorker(QThread):
 
 
 class ScoreboardTab(QWidget):
-    def __init__(self):
+    def __init__(self, match_gate=None):
         super().__init__()
+        # match_gate.MatchGate from app.py; see HighlightReelTab.__init__.
+        self._match_gate = match_gate
+        self._claiming = False
         self._video_path: str = ""
         self._points: List[PointTag] = []
         self._names = {"a": "Player A", "b": "Player B"}
@@ -1431,7 +1434,7 @@ class ScoreboardTab(QWidget):
             self._refresh_all()
 
     def _refresh_render_btn(self):
-        ready = bool(self._points) and all(p.winner in ("A", "B") for p in self._points) and self._render_worker is None
+        ready = bool(self._points) and all(p.winner in ("A", "B") for p in self._points) and self._render_worker is None and not self._claiming
         self._render_btn.setEnabled(ready)
         self._render_btn.setStyleSheet(primary_btn_css(enabled=ready))
 
@@ -1442,6 +1445,32 @@ class ScoreboardTab(QWidget):
             return
         if not ensure_ffmpeg(self):
             return
+        gate = self._match_gate
+        if gate is None:
+            self._start_render()
+            return
+
+        # One claimMatch call before the render, never during it -- see
+        # match_claim.py. Same match id as the Highlight Reel tab for the same
+        # file, so a reel plus a scoreboard of one match is one match.
+        self._claiming = True
+        self._refresh_render_btn()
+        self._render_btn.setText("CHECKING…")
+        self._set_status("Checking your plan…")
+
+        def _allowed():
+            self._claiming = False
+            self._start_render()
+
+        def _refused(message):
+            self._claiming = False
+            self._render_btn.setText("RENDER SCOREBOARD VIDEO")
+            self._refresh_render_btn()
+            self._set_status(message, error=True)
+
+        gate.request(self, self._video_path, _allowed, _refused)
+
+    def _start_render(self):
         output = str(Path(self._video_path).parent / f"{Path(self._video_path).stem}_scoreboard_reel.mp4")
         self._result_panel.setVisible(False)
         self._progress.setValue(0)
