@@ -1,25 +1,24 @@
 /**
  * The single place entitlement is granted or revoked.
  *
- * Every webhook branch and every callable ends here, so there is exactly one
- * function that decides what a user is allowed and exactly one that mints the
- * claim. Two writes have to stay in step — the Firestore document (what the
- * account screen reads) and the custom claim (what the desktop app trusts
- * offline) — and splitting that logic across call sites is how they drift.
+ * Payment sources (the Stripe webhook, the App Store and Play handlers, gift
+ * redemption, comps) never write `entitlement` themselves. Each calls
+ * setGrant() with ITS OWN grant, and recomputeEntitlement() derives the
+ * account's entitlement from all of them (grants.ts) and mints the claim.
+ *
+ * Two writes still have to stay in step -- the Firestore document (what the
+ * account screens read) and the custom claim (what the apps trust offline) --
+ * and this file is the only one that makes either.
  */
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { logger } from "firebase-functions";
 import { DAY_SECONDS, ISSUER_SLACK_DAYS } from "./config";
+import {
+  deriveEntitlement, Entitlement, Grant, grantKey, GrantSource, pruneGrants, withLegacyGrant,
+} from "./grants";
 
-export type EntSource = "stripe" | "grandfathered" | "comp";
-
-export interface Entitlement {
-  active: boolean;
-  /** Unix seconds. The desktop app's grace math is anchored to this; see
-   *  desktop/entitlement.py. */
-  until: number;
-  source: EntSource;
-}
+export type { Entitlement } from "./grants";
 
 /** Stripe statuses that should keep the app working.
  *
@@ -29,64 +28,20 @@ export interface Entitlement {
  *  lapses naturally when `until` passes instead. */
 const LIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
 
-export function entitlementFromSubscription(sub: {
-  status: string;
-  current_period_end: number;
-}): Entitlement {
+export function stripeGrant(
+  sub: { status: string; current_period_end: number; id: string },
+  plan: "a" | "m" | null
+): Grant {
   return {
     active: LIVE_STATUSES.has(sub.status),
     until: sub.current_period_end + ISSUER_SLACK_DAYS * DAY_SECONDS,
-    source: "stripe",
+    plan,
+    ref: sub.id,
   };
 }
 
-export function revoked(source: EntSource = "stripe"): Entitlement {
-  return { active: false, until: 0, source };
-}
-
-/**
- * Write the entitlement to Firestore AND mint it into the user's custom claims.
- *
- * The claim is what the desktop app reads, and claims are serialised into every
- * ID token with a 1000-byte cap, so the shape is deliberately terse:
- * `{ent, entExp, pl}`. `entExp` rather than a bare boolean is what makes the
- * token self-describing and is the entire basis of the offline grace window.
- *
- * Note the client only sees a new claim after it refreshes its token — claims
- * are baked in at mint time. That is not a limitation to work around; it is the
- * mechanism the desktop app polls on after checkout.
- */
-export async function applyEntitlement(
-  uid: string,
-  ent: Entitlement,
-  plan: "a" | "m" | null,
-  extra: Record<string, unknown> = {}
-): Promise<void> {
-  const db = getFirestore();
-
-  await db.doc(`users/${uid}`).set(
-    {
-      entitlement: ent,
-      updatedAt: Math.floor(Date.now() / 1000),
-      ...extra,
-    },
-    { merge: true }
-  );
-
-  // Preserve any claims we don't own rather than replacing the whole object:
-  // setCustomUserClaims overwrites, and a future unrelated claim would vanish.
-  const user = await getAuth().getUser(uid);
-  const existing = { ...(user.customClaims ?? {}) };
-  delete existing.ent;
-  delete existing.entExp;
-  delete existing.pl;
-
-  await getAuth().setCustomUserClaims(
-    uid,
-    ent.active
-      ? { ...existing, ent: 1, entExp: ent.until, ...(plan ? { pl: plan } : {}) }
-      : existing
-  );
+export function deadGrant(ref: string | null = null): Grant {
+  return { active: false, until: 0, plan: null, ref };
 }
 
 /** "a" | "m" from a Stripe price id, or null if it is neither of ours. */
@@ -94,4 +49,120 @@ export function planOf(priceId: string, annual: string, monthly: string): "a" | 
   if (priceId && priceId === annual) return "a";
   if (priceId && priceId === monthly) return "m";
   return null;
+}
+
+/**
+ * Write one source's grant, recompute, and mint the claim.
+ *
+ * `keyed` puts the source's ref in the map key (see grants.grantKey). Stripe,
+ * gift, comp and grandfathered hold one grant per account; App Store and Play
+ * hold one per subscription, because a superseded Play token or a second Apple
+ * subscription must not overwrite the live one.
+ *
+ * `extra` is merged into the user document in the same transaction --
+ * subscription detail, `trialUsedAt`, `lastEventCreated` and so on.
+ */
+export async function setGrant(
+  uid: string,
+  source: GrantSource,
+  grant: Grant,
+  extra: Record<string, unknown> = {},
+  keyed = false
+): Promise<Entitlement> {
+  const key = grantKey(source, keyed ? grant.ref : null);
+  const now = Math.floor(Date.now() / 1000);
+  const ref = getFirestore().doc(`users/${uid}`);
+
+  const ent = await getFirestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const data = snap.data() ?? {};
+    const grants = withLegacyGrant(data.grants, data.entitlement);
+    grants[key] = { ...grant, updatedAt: now };
+    const pruned = pruneGrants(grants, now);
+    const { entitlement, plan } = deriveEntitlement(pruned, now);
+
+    // update(), not set({merge}): merge deep-merges maps, so a pruned grant
+    // would survive. update() replaces each named top-level field whole.
+    const payload = {
+      ...extra,
+      grants: pruned,
+      entitlement,
+      entitlementPlan: plan,
+      updatedAt: now,
+      pendingClaim: true,
+    };
+    if (snap.exists) tx.update(ref, payload);
+    else tx.set(ref, payload);
+    return entitlement;
+  });
+
+  await mintClaim(uid);
+  return ent;
+}
+
+/** Re-derive without changing any grant: used when a grant may simply have
+ *  expired, and to heal a document whose claim was never minted. */
+export async function recomputeEntitlement(uid: string): Promise<Entitlement> {
+  const now = Math.floor(Date.now() / 1000);
+  const ref = getFirestore().doc(`users/${uid}`);
+  const ent = await getFirestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const data = snap.data() ?? {};
+    const grants = pruneGrants(withLegacyGrant(data.grants, data.entitlement), now);
+    const { entitlement, plan } = deriveEntitlement(grants, now);
+    const payload = { grants, entitlement, entitlementPlan: plan, updatedAt: now, pendingClaim: true };
+    if (snap.exists) tx.update(ref, payload);
+    else tx.set(ref, payload);
+    return entitlement;
+  });
+  await mintClaim(uid);
+  return ent;
+}
+
+/**
+ * Mint the claim from whatever the document says NOW.
+ *
+ * Re-reading rather than taking the entitlement as an argument is what makes
+ * two concurrent setGrant calls safe: whichever mints last mints the latest
+ * state, never a stale one. `pendingClaim` is cleared only after the claim is
+ * set, so a failure here is healed by the next getEntitlement call.
+ *
+ * Claims are serialised into every ID token with a 1000-byte cap, hence the
+ * terse `{ent, entExp, pl}` shape the desktop app already parses. Clients see
+ * a new claim only after they refresh their token.
+ */
+export async function mintClaim(uid: string): Promise<void> {
+  const ref = getFirestore().doc(`users/${uid}`);
+  const data = (await ref.get()).data() ?? {};
+  const ent: Entitlement | undefined = data.entitlement;
+  const plan: "a" | "m" | null = data.entitlementPlan ?? null;
+
+  let user;
+  try {
+    user = await getAuth().getUser(uid);
+  } catch (err) {
+    // The account was deleted between the write and the mint. Nothing to do.
+    logger.warn("mintClaim: no auth user", { uid, err: String(err) });
+    return;
+  }
+  // Preserve claims we don't own: setCustomUserClaims replaces the object.
+  const existing = { ...(user.customClaims ?? {}) };
+  delete existing.ent;
+  delete existing.entExp;
+  delete existing.pl;
+
+  await getAuth().setCustomUserClaims(
+    uid,
+    ent?.active
+      ? { ...existing, ent: 1, entExp: ent.until, ...(plan ? { pl: plan } : {}) }
+      : existing
+  );
+  await ref.set({ pendingClaim: false }, { merge: true });
+}
+
+/** Whether a user document is entitled right now, by the same rule the
+ *  claim encodes. For server-side checks such as the free-match quota. */
+export function isEntitled(data: Record<string, any> | undefined, now: number): boolean {
+  const e = data?.entitlement;
+  return !!e?.active && typeof e.until === "number" && e.until > now;
 }

@@ -1,5 +1,7 @@
 /**
- * Billing and entitlements for the Anya Tennis desktop app.
+ * Accounts, billing and entitlements for Anya Tennis on desktop, iPhone and
+ * Android: Stripe (desktop + gifts), the App Store and Google Play all feed
+ * one entitlement per account (see entitlement.ts and grants.ts).
  *
  * Node rather than Python on purpose: stripe-node is the best-maintained SDK,
  * and this repo's Python is a 2 GB ML stack pinned to exact versions in
@@ -21,6 +23,12 @@ export {
   cancelAndRefund,
   revokeSessions,
 } from "./callables";
+
+export { claimMatch } from "./quota";
+export { deleteAccount } from "./account";
+export { verifyAppleTransaction, appleNotifications } from "./apple";
+export { verifyPlayPurchase, playNotifications } from "./play";
+export { createGiftCheckout, redeemGiftCode, sendScheduledGifts } from "./gifts";
 
 export { stripeWebhook } from "./webhook";
 export { onUserCreated } from "./grandfather";

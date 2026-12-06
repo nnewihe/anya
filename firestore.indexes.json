@@ -1,4 +1,13 @@
 {
-  "indexes": [],
+  "indexes": [
+    {
+      "collectionGroup": "giftOrders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "recipientDelivered", "order": "ASCENDING" },
+        { "fieldPath": "deliverAt", "order": "ASCENDING" }
+      ]
+    }
+  ],
   "fieldOverrides": []
 }

@@ -1,6 +1,6 @@
 {
   "name": "anya-tennis-functions",
-  "description": "Billing and entitlements for the Anya Tennis desktop app.",
+  "description": "Accounts, billing and entitlements for Anya Tennis (desktop, iOS, Android, gifts).",
   "private": true,
   "main": "lib/index.js",
   "engines": {
@@ -11,14 +11,21 @@
     "watch": "tsc --watch",
     "serve": "npm run build && firebase emulators:start --only functions,firestore,auth",
     "deploy": "firebase deploy --only functions",
-    "logs": "firebase functions:log"
+    "logs": "firebase functions:log",
+    "test": "tsc && node --test test/*.test.js"
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
+    "@googleapis/androidpublisher": "^42.4.0",
     "firebase-admin": "^14.3.0",
     "firebase-functions": "^7.3.2",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "stripe": "^17.4.0"
   },
   "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/qrcode": "^1.5.6",
     "typescript": "^5.6.0"
   }
 }

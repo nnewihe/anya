@@ -54,3 +54,48 @@ export const ISSUER_SLACK_DAYS = 3;
 export const REFUND_WINDOW_DAYS = 14;
 
 export const DAY_SECONDS = 24 * 60 * 60;
+
+// ---------------------------------------------------------------------------
+// Premium across platforms (free tier, trial, store billing, gifts)
+// ---------------------------------------------------------------------------
+
+/** One free match per this many days, rolling, for signed-in accounts
+ *  without Premium. Shared across iOS, Android and desktop. */
+export const FREE_MATCH_PERIOD_DAYS = 60;
+
+/** The one free trial per account, on whichever platform it is taken. The
+ *  stores enforce their own copy (an App Store introductory offer, a Play
+ *  `trial-14d` offer); this one is applied to Stripe checkout. */
+export const TRIAL_DAYS = 14;
+
+/** App identity, for checking that a store receipt is for THIS app. */
+export const APPLE_BUNDLE_ID = "com.build2launch.anyatennis";
+export const PLAY_PACKAGE = "com.build2launch.anyatennis";
+/** The Play subscription product id (base plans `monthly` / `annual`). */
+export const PLAY_SUBSCRIPTION_ID = "premium";
+
+/** App Store Connect's numeric Apple ID for the app (App Information page).
+ *  Required by Apple's verifier in Production; 0 until set. */
+export const APPLE_APP_ID = defineString("APPLE_APP_ID", { default: "0" });
+
+/** App Store Server API key (In-App Purchase key, .p8 contents), its key id
+ *  and the issuer id, from App Store Connect → Users and Access →
+ *  Integrations → In-App Purchase. */
+export const APPLE_IAP_KEY = defineSecret("APPLE_IAP_KEY");
+export const APPLE_KEY_ID = defineString("APPLE_KEY_ID", { default: "" });
+export const APPLE_ISSUER_ID = defineString("APPLE_ISSUER_ID", { default: "" });
+
+/** Pub/Sub topic Play's real-time developer notifications publish to. */
+export const PLAY_RTDN_TOPIC = "play-billing";
+
+/** One-time Stripe prices for gift codes. */
+export const PRICE_GIFT_3 = defineString("PRICE_GIFT_3", { default: "" });
+export const PRICE_GIFT_12 = defineString("PRICE_GIFT_12", { default: "" });
+
+/** The public site the gift and redeem pages live on. */
+export const SITE_URL = defineString("SITE_URL", {
+  default: "https://nnewihe.github.io/anya",
+});
+
+/** Origins allowed to call the gift-checkout HTTP endpoint from a browser. */
+export const GIFT_ALLOWED_ORIGINS = ["https://nnewihe.github.io", "http://localhost:8000"];
