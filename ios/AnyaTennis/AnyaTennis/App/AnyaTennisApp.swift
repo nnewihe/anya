@@ -11,6 +11,12 @@
 //   FinishView        analysis catches up and the reel is cut; match info
 //                     is typed here meanwhile
 //   MatchDetailView   the reel: play, save to Photos, share, YouTube
+//
+// Account (sheets over any screen): SignInView, PaywallView, AccountView.
+// Recording is never gated; making the reel is (continueFinishing): it needs
+// a signed-in account and either Premium or the free match (one per rolling
+// 60 days, counted by the server's claimMatch). A refused match waits in My
+// matches as "Waiting for Premium" until it may be made.
 import AVFoundation
 import Combine
 import SwiftUI
@@ -21,12 +27,20 @@ import GoogleSignIn
 @main
 struct AnyaTennisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel()
+    @StateObject private var model: AppModel
+
+    init() {
+        AccountConfig.configure()        // Firebase, before anything touches Auth
+        _model = StateObject(wrappedValue: AppModel())
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(model.auth)
+                .environmentObject(model.entitlements)
+                .environmentObject(model.store)
                 .preferredColorScheme(.dark)
                 #if canImport(GoogleSignIn)
                 .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
@@ -80,7 +94,45 @@ final class AppModel: ObservableObject {
     private var currentChanges: AnyCancellable?
     let camera = CameraSession()
 
+    // ── account ───────────────────────────────────────────────────────────
+
+    enum AccountSheet: Identifiable, Equatable {
+        case signIn
+        case paywall(String?)
+        case account
+        var id: String {
+            switch self { case .signIn: "signIn"; case .paywall: "paywall"; case .account: "account" }
+        }
+    }
+
+    @Published var sheet: AccountSheet?
+    /// A short note over any screen (hides itself).
+    @Published var banner: String?
+    /// The reel gate is asking the server.
+    @Published private(set) var checkingReel = false
+    let auth: AuthService
+    let entitlements: EntitlementService
+    let store = Store()
+    /// The match whose reel waits on the sign-in or purchase now on screen.
+    private var pendingReel: String?
+    private var accountChanges: AnyCancellable?
+    #if DEBUG
+    private var bypassReelGate = false
+    #endif
+
+    init() {
+        auth = AuthService()
+        let backend: AccountBackend
+        #if DEBUG
+        backend = AccountConfig.usesStub ? StubBackend.shared : FirebaseBackend()
+        #else
+        backend = FirebaseBackend()
+        #endif
+        entitlements = EntitlementService(backend: backend, auth: auth)
+    }
+
     func launch() async {
+        startAccount()
         YouTubeUploader.shared.reconnect()
         YouTubeUploader.shared.onFinished = { [weak self] matchID, videoID, error in
             self?.uploadFinished(matchID: matchID, videoID: videoID, error: error)
@@ -89,6 +141,9 @@ final class AppModel: ObservableObject {
         for i in all.indices { await MatchController.recoverIfInterrupted(&all[i]) }
         matches = MatchStore.all()
         #if DEBUG
+        // The replay harness makes reels with no account.
+        bypassReelGate = ReplayRequest.fromLaunchArguments() != nil
+            || UserDefaults.standard.bool(forKey: "AnyaFinishFailed")
         if let replay = ReplayRequest.fromLaunchArguments() { await runReplay(replay) }
         if UserDefaults.standard.bool(forKey: "AnyaFinishFailed") {
             for match in matches where match.state == .failed || match.state == .paused {
@@ -133,6 +188,7 @@ final class AppModel: ObservableObject {
             let controller = try MatchController.create(camera: camera)
             current = controller
             await record()
+            if controller.isRecording { showStartBanner() }
             // Nothing recorded (e.g. low storage): don't leave an empty match behind.
             if !controller.isRecording && controller.manifest.parts.isEmpty { delete(controller.manifest.id) }
         } catch {
@@ -182,7 +238,9 @@ final class AppModel: ObservableObject {
     /// Finish a paused, failed or court-waiting match without recording more.
     func finish(_ manifest: MatchManifest) async {
         if current?.manifest.id != manifest.id { current = MatchController(manifest: manifest, camera: camera) }
-        if manifest.state == .paused { current?.update { $0.state = $0.hasCourt ? .finishing : .needsCourt } }
+        if manifest.state == .paused || manifest.state == .awaitingPremium {
+            current?.update { $0.state = $0.hasCourt ? .finishing : .needsCourt }
+        }
         guard let current else { return }
         await continueFinishing(current)
     }
@@ -204,6 +262,7 @@ final class AppModel: ObservableObject {
             screen = .court
             return
         }
+        guard await mayMakeReel(controller) else { return }
         screen = .finish
         await controller.finish()
         refresh()
@@ -233,6 +292,130 @@ final class AppModel: ObservableObject {
     func delete(_ id: String) {
         try? MatchStore.delete(id)
         refresh()
+    }
+
+    // ── the reel gate and the account ─────────────────────────────────────
+
+    /// Sign-in, then claimMatch (Premium, or the free match). Refused: the
+    /// match waits in My matches, and the sign-in or paywall opens.
+    private func mayMakeReel(_ controller: MatchController) async -> Bool {
+        #if DEBUG
+        if bypassReelGate { return true }
+        #endif
+        if controller.manifest.reelAllowedAt != nil { return true }
+        checkingReel = true
+        let gate = await entitlements.authorizeReel(matchID: controller.manifest.id)
+        checkingReel = false
+        let id = controller.manifest.id
+        switch gate {
+        case .allowed:
+            controller.update { $0.reelAllowedAt = Date() }
+            return true
+        case .signIn:
+            wait(controller, "Sign in to make this reel. The match is saved.")
+            pendingReel = id
+            sheet = .signIn
+        case .premium(let next):
+            let when = next.map { " Your next free match is \($0.formatted(date: .abbreviated, time: .omitted))." } ?? ""
+            wait(controller, "Waiting for Premium. The match is saved." + when)
+            pendingReel = id
+            sheet = .paywall("Your match is saved. Start Premium to get the reel.")
+        case .offline:
+            wait(controller, "Connect to the internet to make this reel. The match is saved.")
+            banner = "Connect to the internet to make this reel. It's saved in My matches."
+        case .failed(let message):
+            wait(controller, message)
+            error = message
+        }
+        return false
+    }
+
+    private func wait(_ controller: MatchController, _ message: String) {
+        controller.update {
+            $0.state = .awaitingPremium
+            $0.lastError = message
+        }
+        refresh()
+        screen = .list
+    }
+
+    private func startAccount() {
+        store.canDeliver = { [weak self] in self?.auth.user != nil }
+        store.deliver = { [weak self] jws in
+            guard let self else { return }
+            try await self.entitlements.backend.verifyAppleTransaction(jws: jws)
+            await self.entitlements.refresh()
+        }
+        store.start()
+        accountChanges = auth.$user.map(\.?.uid).removeDuplicates().sink { [weak self] uid in
+            Task { @MainActor in
+                guard let self else { return }
+                guard uid != nil else { self.entitlements.signedOut(); return }
+                await self.entitlements.refresh()
+                // Subscriptions this Apple ID already holds (reinstall, new phone).
+                try? await self.store.sendCurrentEntitlements()
+            }
+        }
+    }
+
+    /// From the start of a match: a reminder, never a block.
+    private func showStartBanner() {
+        if !auth.isSignedIn {
+            banner = "Recording. Sign in after the match to make the reel."
+        } else if entitlements.noFreeMatchLeft {
+            let next = entitlements.info?.nextFreeAt.map { " until \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? ""
+            banner = "Recording. No free match left\(next): the recording is saved, and its reel needs Premium."
+        }
+    }
+
+    /// A sign-in finished (SignInView).
+    func signedIn() async {
+        await entitlements.refresh()
+        if pendingReel != nil || sheet == .signIn { sheet = nil }
+        await resumePendingReel()
+    }
+
+    /// Premium bought, restored, or already there (PaywallView).
+    func purchased() async {
+        sheet = nil
+        await entitlements.refresh()
+        if entitlements.isPremium { banner = "Welcome to Anya Premium." }
+        await resumePendingReel()
+    }
+
+    /// The sheet went away: forget the waiting reel unless another sheet took over.
+    func sheetDismissed() {
+        if sheet == nil { pendingReel = nil }
+    }
+
+    private func resumePendingReel() async {
+        guard let id = pendingReel else { return }
+        pendingReel = nil
+        guard current?.isRecording != true, let manifest = try? MatchStore.load(id),
+              manifest.state == .awaitingPremium else { return }
+        await finish(manifest)
+    }
+
+    func signOut() {
+        auth.signOut()
+        entitlements.signedOut()
+        sheet = nil
+    }
+
+    func deleteAccount() async throws {
+        try await auth.revokeAppleIfNeeded()
+        let storeSubscription = try await entitlements.backend.deleteAccount()
+        auth.signOut()
+        entitlements.signedOut()
+        sheet = nil
+        switch storeSubscription {
+        case .apple:
+            banner = "Your account is deleted. Your App Store subscription is still active: cancel it in Settings › your name › Subscriptions."
+        case .google:
+            banner = "Your account is deleted. Cancel your Google Play subscription in the Play Store so it doesn't renew."
+        default:
+            banner = "Your account is deleted."
+        }
     }
 
     #if DEBUG

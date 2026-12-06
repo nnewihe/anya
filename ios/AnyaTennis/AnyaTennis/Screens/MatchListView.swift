@@ -20,6 +20,23 @@ struct RootView: View {
             }
         }
         .tint(Theme.accent)
+        .overlay(alignment: .top) { BannerView() }
+        .overlay {
+            if model.checkingReel {
+                ProgressView("Checking your plan…").padding(20).glass(RoundedRectangle(cornerRadius: Theme.radius))
+            }
+        }
+        .sheet(item: $model.sheet, onDismiss: { model.sheetDismissed() }) { sheet in
+            Group {
+                switch sheet {
+                case .signIn: SignInView()
+                case .paywall(let reason): PaywallView(reason: reason)
+                case .account: AccountView()
+                }
+            }
+            .preferredColorScheme(.dark)
+            .tint(Theme.accent)
+        }
         .alert("Anya", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -34,7 +51,7 @@ struct MatchListView: View {
 
     private var finished: [MatchManifest] { model.matches.filter { $0.state == .finished } }
     private var unfinished: [MatchManifest] {
-        model.matches.filter { [.calibrated, .paused, .recording, .needsCourt, .failed, .finishing].contains($0.state) }
+        model.matches.filter { [.calibrated, .paused, .recording, .needsCourt, .failed, .finishing, .awaitingPremium].contains($0.state) }
     }
 
     var body: some View {
@@ -165,6 +182,9 @@ private struct InterruptedCard: View {
                 if match.state == .needsCourt {
                     Button { Task { await model.finish(match) } } label: { Label("Tap the court", systemImage: "hand.tap") }
                         .buttonStyle(.primary(Theme.accent))
+                } else if match.state == .awaitingPremium {
+                    Button { Task { await model.finish(match) } } label: { Label("Make the reel", systemImage: "film") }
+                        .buttonStyle(.primary(Theme.accent))
                 } else {
                     if match.state == .paused || match.state == .calibrated {
                         Button(match.parts.isEmpty ? "Record" : "Resume") { Task { await model.resume(match) } }
@@ -178,14 +198,39 @@ private struct InterruptedCard: View {
                     .buttonStyle(SecondaryButtonStyle(tint: .red))
             }
         }
-        .card(padding: 14, fill: (match.state == .needsCourt ? Theme.accent : Theme.warning).opacity(0.10))
+        .card(padding: 14, fill: ([.needsCourt, .awaitingPremium].contains(match.state) ? Theme.accent : Theme.warning).opacity(0.10))
     }
 
     static func message(_ match: MatchManifest) -> String {
         if match.state == .needsCourt {
             return match.lastError ?? "Recorded. Tap the four corners of the court to make the reel."
         }
+        if match.state == .awaitingPremium {
+            return match.lastError ?? "Waiting for Premium. The match is saved."
+        }
         return match.lastError ?? (match.parts.isEmpty ? "Not recorded yet."
                                    : "Recording stopped unexpectedly. What's recorded is safe.")
+    }
+}
+
+/// model.banner, at the top of any screen, for a few seconds (tap to hide).
+private struct BannerView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let text = model.banner {
+            Text(text)
+                .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .glass(Capsule())
+                .frame(maxWidth: 640)
+                .padding(.top, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .onTapGesture { model.banner = nil }
+                .task(id: text) {
+                    try? await Task.sleep(nanoseconds: 9_000_000_000)
+                    if model.banner == text { withAnimation { model.banner = nil } }
+                }
+        }
     }
 }

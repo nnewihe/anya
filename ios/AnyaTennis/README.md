@@ -15,6 +15,7 @@ OpenCV only for camera-bump registration.
 | **M4** | **Capture: calibrate → record → stop, interruptions, recovery after a kill** | **built; simulator replay end to end; not yet run on a phone** |
 | **M5** | **Live analysis while recording, and the reel** | **built; simulator replay end to end** |
 | **M6** | **Match info, Photos, Share, YouTube** | **built; YouTube waits for the OAuth client** |
+| **P1** | **Account and Premium: sign-in, StoreKit 2, the reel gate (`Account/`)** | **built; StoreKitTest + stub backend in the simulator; waits for GoogleService-Info.plist and the deployed functions (APP_STORE.md)** |
 
 ## Devices and compute
 

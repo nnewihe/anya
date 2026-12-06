@@ -16,6 +16,8 @@ struct MatchManifest: Codable, Identifiable {
         case finishing      // court known: the far pass, camera track and reel
         case finished       // reel ready
         case failed         // finishing failed; can be retried
+        case awaitingPremium // court known, but the reel needs sign-in, Premium or
+                             // the internet (AppModel's reel gate); lastError says which
     }
 
     struct Point: Codable { var x: Double; var y: Double }
@@ -81,6 +83,9 @@ struct MatchManifest: Codable, Identifiable {
     var savedRawToPhotos = false
     var upload = Upload()
     var lastError: String?
+    /// When the reel gate let this match through (claimMatch, or offline
+    /// grace): a retry of a failed finish doesn't ask again.
+    var reelAllowedAt: Date?
 
     /// The court is known: the far pass and everything after it can run.
     var hasCourt: Bool { courtCorners != nil && band != nil }

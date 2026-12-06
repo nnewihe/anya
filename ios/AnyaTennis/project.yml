@@ -12,12 +12,22 @@ packages:
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     from: 8.0.0
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: 12.0.0
 targets:
   AnyaTennis:
     type: application
     platform: iOS
     sources:
       - path: AnyaTennis
+        excludes:
+          - "**/*.storekit"
+          - "**/GoogleService-Info.plist"
+      # Local StoreKit testing only (the scheme's StoreKit configuration and
+      # AnyaTennisTests); never copied into the app.
+      - path: AnyaTennis/Account/Products.storekit
+        buildPhase: none
     dependencies:
       - package: Anya2Engine
         product: Anya2Engine
@@ -25,12 +35,33 @@ targets:
         product: Anya2Perception
       - package: GoogleSignIn
         product: GoogleSignIn
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFunctions
+    entitlements:
+      path: AnyaTennis/AnyaTennis.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
+    # GoogleService-Info.plist (Firebase project anya-tennis-61658) is NOT in
+    # the repo: download it from the Firebase console (Project settings → Your
+    # apps → iOS app com.build2launch.anyatennis) and drop it at
+    # AnyaTennis/Resources/GoogleService-Info.plist (gitignored). This phase
+    # copies it into the app and registers its REVERSED_CLIENT_ID as a URL
+    # scheme for Google sign-in. Debug builds without it run the account
+    # features against a local stub (Account/StubBackend.swift); Release
+    # builds without it fail here, so a store build can't ship unconfigured.
+    postBuildScripts:
+      - name: Firebase config (GoogleService-Info.plist)
+        basedOnDependencyAnalysis: false
+        script: |
+          "${SRCROOT}/tools/firebase_config.sh"
     info:
       path: AnyaTennis/Info.plist
       properties:
         CFBundleDisplayName: Anya Tennis
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "6"
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeRight]
@@ -50,11 +81,38 @@ targets:
         SWIFT_VERSION: "5.10"
         DEVELOPMENT_TEAM: 696S9GCN96
         CODE_SIGN_STYLE: Automatic
-        ENABLE_USER_SCRIPT_SANDBOXING: true
+        # The Firebase config phase reads a gitignored file that may be absent
+        # and edits the built Info.plist, which a sandboxed script can't
+        # declare as an output (ProcessInfoPlistFile already produces it).
+        ENABLE_USER_SCRIPT_SANDBOXING: false
+  AnyaTennisTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AnyaTennisTests
+      - path: AnyaTennis/Account/Products.storekit
+        buildPhase: resources
+    dependencies:
+      - target: AnyaTennis
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        PRODUCT_BUNDLE_IDENTIFIER: com.build2launch.anyatennis.tests
+        SWIFT_VERSION: "5.10"
+        DEVELOPMENT_TEAM: 696S9GCN96
+        CODE_SIGN_STYLE: Automatic
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AnyaTennis.app/AnyaTennis"
+        BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
   AnyaTennis:
     build:
       targets:
         AnyaTennis: all
+        AnyaTennisTests: [test]
     run:
       config: Debug
+      # Local purchases against Products.storekit (no App Store Connect needed).
+      storeKitConfiguration: AnyaTennis/Account/Products.storekit
+    test:
+      config: Debug
+      targets: [AnyaTennisTests]
