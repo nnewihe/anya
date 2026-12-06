@@ -8,3 +8,5 @@ keystore.properties
 .idea/
 *.iml
 .cxx/
+# Firebase client config: drop it in app/ (see PLAY_STORE.md, Premium setup). Not a secret, but kept out of git.
+app/google-services.json

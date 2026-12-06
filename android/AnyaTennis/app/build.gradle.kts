@@ -9,6 +9,14 @@ plugins {
     kotlin("plugin.serialization")
 }
 
+// Firebase config: app/google-services.json, downloaded from the Firebase console
+// (project anya-tennis-61658 → Project settings → Your apps → Android
+// com.build2launch.anyatennis). It is NOT in git. Without it a debug build still
+// compiles and runs, with sign-in and Premium switched off (FIREBASE_CONFIGURED
+// false, and the match gate lets every match through); a release build refuses.
+val firebaseConfigured = file("google-services.json").exists()
+if (firebaseConfigured) apply(plugin = "com.google.gms.google-services")
+
 // Release signing: an upload key kept OUTSIDE git. Its passwords are read from
 // ~/.anya/keystore.properties, one file shared by every checkout and worktree
 // (a keystore.properties in this project, gitignored, overrides it). See
@@ -28,8 +36,8 @@ android {
         applicationId = "com.build2launch.anyatennis"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.1.0"
+        versionCode = 6
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -37,6 +45,7 @@ android {
         // YouTube upload stays hidden until the Android OAuth client exists in
         // Google Cloud (package + the Play app-signing SHA-1). Then flip this.
         buildConfigField("boolean", "YOUTUBE_CLIENT_CONFIGURED", "false")
+        buildConfigField("boolean", "FIREBASE_CONFIGURED", firebaseConfigured.toString())
     }
 
     signingConfigs {
@@ -128,9 +137,29 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:21.6.0")
     implementation("androidx.work:work-runtime-ktx:2.11.2")
 
+    // Premium: Firebase Auth + Functions (the callables in functions/src), Play Billing
+    // (the server verifies and acknowledges; the app never acknowledges), and
+    // Credential Manager for Sign in with Google.
+    // BoM 34.x / googleid 1.1.x: BoM 35 (firebase-auth 25) and googleid 1.2 carry Kotlin
+    // 2.4 metadata, which this project's Kotlin 2.2 compiler can't read.
+    implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-functions")
+    implementation("com.android.billingclient:billing-ktx:8.3.0")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
+
+// A store build without Firebase would ship with Premium switched off: refuse it.
+tasks.configureEach {
+    if (!firebaseConfigured && (name == "assembleRelease" || name == "bundleRelease")) {
+        doFirst { throw GradleException("app/google-services.json is missing: download it from the Firebase console (see PLAY_STORE.md, Premium setup).") }
+    }
+}

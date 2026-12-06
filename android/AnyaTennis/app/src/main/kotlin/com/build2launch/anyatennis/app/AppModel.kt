@@ -11,6 +11,16 @@
 //   court       after Stop: tap the four singles corners on a recorded frame
 //   finish      the far player, camera track and reel; match info typed meanwhile
 //   detail      the reel: play, save to the Gallery, share, YouTube
+//
+// And the account, from the gear on home or from the gate before a reel:
+//   signIn      Google, Apple or email; needed to make a reel
+//   paywall     Premium: the plans, the trial, restore
+//   account     plan, billing, a password for desktop, sign out, delete
+//
+// The gate (Premium): recording is never blocked, because a match can't be
+// recorded again. A reel is made only after claimMatch() says yes (signed in,
+// Premium or the free match of the last 60 days), or, offline, under an entitled
+// user's grace. Otherwise the match waits in My matches (`waiting`).
 package com.build2launch.anyatennis.app
 
 import android.Manifest
@@ -23,6 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.build2launch.anya2.engine.Point2
 import com.build2launch.anya2.perception.NoFeaturesInCalibrationFrame
+import androidx.compose.runtime.snapshotFlow
+import com.build2launch.anyatennis.account.AuthRepo
+import com.build2launch.anyatennis.account.BillingRepo
+import com.build2launch.anyatennis.account.EntitlementRepo
 import com.build2launch.anyatennis.capture.CameraSession
 import com.build2launch.anyatennis.capture.FramePipeline
 import com.build2launch.anyatennis.capture.FileReplay
@@ -37,6 +51,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 class AppModel(private val context: Context) {
     sealed class Screen {
@@ -48,6 +66,9 @@ class AppModel(private val context: Context) {
         data object Paused : Screen()
         data object Finish : Screen()
         data class Detail(val id: String) : Screen()
+        data object SignIn : Screen()
+        data object Paywall : Screen()
+        data object Account : Screen()
     }
 
     var screen by mutableStateOf<Screen>(Screen.Home)
@@ -65,13 +86,35 @@ class AppModel(private val context: Context) {
     private val camera = CameraSession(context)
     private var choice: CameraSession.Choice? = null
 
+    // ── the account ──
+    val auth = AuthRepo(context)
+    val entitlement = EntitlementRepo(context, auth)
+    val billing = BillingRepo(context, auth, entitlement, scope)
+    /** A short, non-blocking message over the screen (e.g. no free match left). */
+    var notice by mutableStateOf<String?>(null)
+    /** The match the sign-in or paywall screen was opened for; it carries on once that's sorted. */
+    var pendingMatch by mutableStateOf<String?>(null)
+        private set
+    /** Where the account screens go back to. */
+    private var returnTo: Screen = Screen.Home
+
     init {
         camera.onInterrupted = { why -> scope.launch { interrupted(why) } }
+        // A purchase verified by the server: carry on the match that was waiting for it.
+        scope.launch { snapshotFlow { billing.granted }.collect { if (it > 0) premiumGranted() } }
     }
 
     fun launch() = scope.launch {
         withContext(Dispatchers.IO) { MatchStore.all().forEach { MatchController.recoverIfInterrupted(it) } }
         refresh()
+        refreshAccount()
+    }
+
+    /** Entitlement and any purchase the server hasn't seen yet (on launch and every resume). */
+    private fun refreshAccount() = scope.launch {
+        if (!auth.available || auth.uid == null) return@launch
+        entitlement.refresh()
+        runCatching { billing.restore() }.onFailure { Log.w(TAG, "billing restore failed", it) }
     }
 
     fun refresh() { matches = MatchStore.all() }
@@ -107,6 +150,7 @@ class AppModel(private val context: Context) {
     /** The activity is back: reopen the camera for the screens that show it. */
     fun foregrounded() {
         if (screen == Screen.Setup && !camera.isOpen) scope.launch { runCatching { openCamera() }.onFailure { fail(it) } }
+        if (current?.isRecording != true) refreshAccount()
     }
 
     // ── moving between screens ────────────────────────────────────────────
@@ -130,6 +174,7 @@ class AppModel(private val context: Context) {
             }
             show(controller)
             record()
+            if (controller.isRecording) noFreeMatchNotice()
             // Nothing recorded (e.g. low storage): don't leave an empty match behind.
             if (!controller.isRecording && controller.manifest.parts.isEmpty()) delete(controller.manifest.id)
         } catch (failure: Throwable) {
@@ -209,11 +254,12 @@ class AppModel(private val context: Context) {
         continueFinishing(controller)
     }
 
-    private suspend fun continueFinishing(controller: MatchController) {
+    private suspend fun continueFinishing(controller: MatchController, gate: Boolean = true) {
         if (!controller.manifest.hasCourt) {
             screen = Screen.Court
             return
         }
+        if (gate && controller.manifest.premium == null && !passGate(controller)) return
         screen = Screen.Finish
         RecordingService.finishing(context)
         try {
@@ -225,6 +271,133 @@ class AppModel(private val context: Context) {
         // The tapped frame couldn't anchor the court: back to the taps.
         if (controller.manifest.state == MatchManifest.State.needsCourt && current === controller) screen = Screen.Court
     }
+
+    // ── Premium: the gate before a reel ───────────────────────────────────
+
+    /** claimMatch() for this match; false leaves it waiting in My matches (and opens what it waits for). */
+    private suspend fun passGate(controller: MatchController): Boolean {
+        val id = controller.manifest.id
+        screen = Screen.Finish
+        controller.finishingStep = "Checking your account…"
+        val gate = entitlement.gate(id)
+        controller.finishingStep = ""
+        if (current !== controller) return false
+        when (gate) {
+            is EntitlementRepo.Gate.Proceed -> {
+                controller.update { it.copy(premium = gate.kind, waiting = null) }
+                if (pendingMatch == id) pendingMatch = null
+                return true
+            }
+            EntitlementRepo.Gate.NeedsSignIn -> {
+                wait(controller, "signIn", "Recorded. Sign in to make the reel.")
+                openForMatch(id, Screen.SignIn)
+            }
+            is EntitlementRepo.Gate.Refused -> {
+                val next = gate.nextFreeAt?.let { " Your next free match is ${day(it)}." } ?: ""
+                wait(controller, "premium", "Waiting for Premium. Your match is saved.$next")
+                openForMatch(id, Screen.Paywall)
+            }
+            EntitlementRepo.Gate.Offline -> {
+                wait(controller, "network", "Connect to the internet to make this reel. Your match is saved.")
+                screen = Screen.List
+            }
+            is EntitlementRepo.Gate.Failed -> {
+                wait(controller, "network", "Couldn't check your account. Your match is saved; try again.")
+                error = gate.message
+                screen = Screen.List
+            }
+        }
+        return false
+    }
+
+    private fun wait(controller: MatchController, why: String, message: String) {
+        controller.update { it.copy(state = MatchManifest.State.failed, waiting = why, lastError = message) }
+        refresh()
+    }
+
+    private fun openForMatch(id: String, destination: Screen) {
+        pendingMatch = id
+        returnTo = Screen.List
+        screen = destination
+        if (destination == Screen.Paywall) scope.launch { billing.loadPlans() }
+    }
+
+    /** startMatch(): a heads-up, never a block, when this reel will need Premium. */
+    private fun noFreeMatchNotice() {
+        val info = entitlement.info ?: return
+        if (!auth.available || info.active || info.freeMatchAvailable) return
+        val until = info.nextFreeAt?.let { " until ${day(it)}" } ?: ""
+        notice = "No free match left$until. Keep recording: the match is saved, and Premium makes the reel."
+    }
+
+    fun showSignIn(forMatch: String? = null) = openAccountScreen(Screen.SignIn, forMatch)
+    fun showPaywall(forMatch: String? = null) = openAccountScreen(Screen.Paywall, forMatch)
+    fun showAccount() = openAccountScreen(Screen.Account, null)
+
+    private fun openAccountScreen(destination: Screen, forMatch: String?) {
+        if (screen != Screen.SignIn && screen != Screen.Paywall && screen != Screen.Account) returnTo = screen
+        if (forMatch != null) { pendingMatch = forMatch; returnTo = Screen.List }
+        if (destination == Screen.Paywall) scope.launch { billing.loadPlans() }
+        screen = destination
+    }
+
+    /** Back from an account screen: where it was opened from. A waiting match stays waiting. */
+    fun closeAccountScreen() {
+        if (screen == Screen.SignIn && afterSignIn != null) { screen = afterSignIn!!; afterSignIn = null; return }
+        pendingMatch = null
+        refresh()
+        screen = returnTo
+    }
+
+    /** Where sign-in goes on success when it was opened from another account screen. */
+    private var afterSignIn: Screen? = null
+
+    /** The paywall's Sign in: back to the paywall afterwards. */
+    fun signInThenPaywall() {
+        afterSignIn = Screen.Paywall
+        screen = Screen.SignIn
+    }
+
+    /** Sign-in succeeded: carry on the waiting match, or go where sign-in was asked for. */
+    fun signedIn() = scope.launch {
+        val then = afterSignIn.also { afterSignIn = null }
+        entitlement.refresh(forceToken = true)
+        runCatching { billing.restore() }
+        val id = pendingMatch
+        when {
+            id != null -> carryOn(id)
+            then != null -> { screen = then; if (then == Screen.Paywall) billing.loadPlans() }
+            else -> { refresh(); screen = if (returnTo == Screen.Home) Screen.Account else returnTo }
+        }
+    }
+
+    private fun premiumGranted() {
+        val id = pendingMatch ?: return
+        scope.launch { carryOn(id) }
+    }
+
+    /** Finish a match that was waiting on the account, now that it may be ready. */
+    private suspend fun carryOn(id: String) {
+        pendingMatch = null
+        val manifest = runCatching { MatchStore.load(id) }.getOrNull() ?: run { closeAccountScreen(); return }
+        finish(manifest)
+    }
+
+    fun signOut() = scope.launch {
+        auth.signOut()
+        entitlement.clear()
+        screen = Screen.Home
+    }
+
+    /** deleteAccount(); true if a Play subscription must still be cancelled in the Play Store. */
+    suspend fun deleteAccount(): Boolean {
+        val store = entitlement.deleteAccount()
+        auth.signOut()
+        return store
+    }
+
+    private fun day(unixSeconds: Long): String =
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(unixSeconds))
 
     fun showDetail(id: String) {
         if (current?.manifest?.id != id) {
@@ -318,7 +491,7 @@ class AppModel(private val context: Context) {
             if (tapped == null) { Log.e(TAG, "[replay] no recorded frame to tap the court on"); return@launch }
             Log.i(TAG, "[replay] court on sample ${tapped.first}")
             withContext(Dispatchers.IO) { controller.setCourt(corners, tapped.second, tapped.first) }
-            continueFinishing(controller)
+            continueFinishing(controller, gate = false)   // debug only: no account needed
             val m = controller.manifest
             Log.i(TAG, "[replay] state ${m.state}; reel ${m.reel}; error ${m.lastError ?: "none"}")
         } catch (failure: Throwable) {

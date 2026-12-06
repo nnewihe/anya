@@ -62,7 +62,7 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
     var recordingSince by mutableStateOf<Long?>(null)
         private set
     var finishingStep by mutableStateOf("")
-        private set
+        internal set
     var finishProgress by mutableStateOf<CourtFinisher.Progress?>(null)
         private set
     var error by mutableStateOf<String?>(null)
