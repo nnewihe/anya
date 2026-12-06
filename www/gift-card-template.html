@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Anya Premium gift card — print template</title>
+<!--
+  THE PRINTABLE GIFT CARD — reference design for the PDF the gift webhook
+  makes with pdf-lib (functions/, plan §5 "Fulfil"). The PDF should mirror
+  this page; every measurement below is in millimetres so it can be copied
+  straight across (pdf-lib works in points: 1 mm = 2.8346 pt).
+
+  FORMAT: one A4 sheet, printed on ONE side, folded twice into an A6 card
+  (105 × 148.5 mm). Single-sided on purpose: home printers get duplex
+  alignment wrong, a quarter-fold can't. On US Letter, print at "Fit to page"
+  — the card comes out about 4% smaller, which is fine.
+
+      ┌──────────────┬──────────────┐  ▲
+      │  FRONT       │  BACK        │  │ top half, printed UPSIDE DOWN
+      │  (rotated    │  (rotated    │  │ (rotate 180°)
+      │   180°)      │   180°)      │  │
+      ├──────────────┼──────────────┤  ← fold 1: fold the top half BACK, behind
+      │  INSIDE LEFT │ INSIDE RIGHT │     the bottom half (printing outside)
+      │  to / message│ code + QR    │
+      │              │              │
+      └──────────────┴──────────────┘
+                     ↑ fold 2: fold the LEFT half over onto the right half,
+                       towards you. The card opens like a book.
+
+  FIELDS (data-field="…"; the PDF fills the same five):
+    to       recipientName, or omit the "For" line when empty
+    message  the buyer's message (≤ 300 chars), or omit when empty
+    months   "3 months" | "12 months"
+    code     e.g. ANYA-7K3M-QX9P-2HDR
+    qr       QR of https://anyatennis.com/redeem.html#code=<code>
+             — the code goes in the #fragment, never the query string,
+             so it never reaches a server log. ECC level M, quiet zone 4 modules.
+
+  Open this file in a browser and print it (no margins, 100% scale) to get
+  a sample card. ?fold shows the sheet with the top half the right way up, so
+  the copy can be proofread without standing on your head.
+-->
+<style>
+  @page { size: A4 portrait; margin: 0; }
+
+  :root {
+    --lime: #dfff00;
+    --ink: #070807;
+    --paper: #ffffff;
+    --dim: #5b5e5b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #2a2c2a; }
+  body { font-family: Arial, Helvetica, sans-serif; color: var(--ink);
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .sheet {
+    width: 210mm; height: 297mm; margin: 10mm auto; background: var(--paper);
+    display: grid; grid-template-columns: 105mm 105mm; grid-template-rows: 148.5mm 148.5mm;
+    position: relative; box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  }
+  /* Fold lines, screen only; on paper the edge of the artwork is enough. */
+  .sheet::before, .sheet::after { content: ""; position: absolute; pointer-events: none; }
+  .sheet::before { left: 0; right: 0; top: 148.5mm; border-top: 0.3mm dashed #b8bab8; }
+  .sheet::after  { top: 0; bottom: 0; left: 105mm; border-left: 0.3mm dashed #b8bab8; }
+
+  .panel { position: relative; overflow: hidden; padding: 12mm 11mm; }
+  .upside-down { transform: rotate(180deg); }
+  body.fold .upside-down { transform: none; }
+
+  /* ── FRONT ─────────────────────────────────────────────────────────── */
+  .front { background: var(--ink); color: #fff; display: flex; flex-direction: column; }
+  .brand { font-size: 5.2mm; font-weight: 900; letter-spacing: 0.12em; }
+  .brand span { color: var(--lime); font-size: 2.8mm; letter-spacing: 0.38em; margin-left: 1.5mm; }
+  .front .court { flex: 1; display: flex; align-items: center; justify-content: center; }
+  .front .court svg { width: 62mm; height: auto; }
+  .front h1 { margin: 0; font-size: 11mm; line-height: 0.98; font-weight: 900; letter-spacing: -0.04em; }
+  .front h1 span { color: var(--lime); }
+  .front .sub { margin: 3.5mm 0 0; font-size: 3.4mm; color: rgba(255,255,255,.8); letter-spacing: 0.02em; }
+
+  /* ── BACK ──────────────────────────────────────────────────────────── */
+  .back { display: flex; flex-direction: column; justify-content: flex-end; color: var(--dim);
+          font-size: 2.7mm; line-height: 1.5; }
+  .back .brand { color: var(--ink); font-size: 4mm; margin-bottom: 3mm; }
+  .back p { margin: 0 0 2mm; }
+
+  /* ── INSIDE LEFT ───────────────────────────────────────────────────── */
+  .inside-left { display: flex; flex-direction: column; justify-content: center; }
+  .kicker { font-size: 2.6mm; font-weight: 700; letter-spacing: 0.2em; color: var(--dim); margin: 0 0 2mm; }
+  .to { font-size: 7.5mm; font-weight: 900; letter-spacing: -0.02em; margin: 0 0 6mm; }
+  .message { font-size: 4.2mm; line-height: 1.45; margin: 0; white-space: pre-wrap;
+             font-style: italic; border-left: 1mm solid var(--lime); padding-left: 4mm; }
+
+  /* ── INSIDE RIGHT ──────────────────────────────────────────────────── */
+  .inside-right { display: flex; flex-direction: column; }
+  .inside-right h2 { margin: 0; font-size: 6.5mm; font-weight: 900; letter-spacing: -0.02em; line-height: 1.05; }
+  .inside-right h2 span { background: var(--lime); padding: 0 1mm; }
+  .code-box { margin: 6mm 0 0; border: 0.5mm solid var(--ink); border-radius: 2.5mm;
+              padding: 3.5mm 2mm; text-align: center; }
+  .code-box .label { display: block; font-size: 2.4mm; font-weight: 700; letter-spacing: 0.2em; color: var(--dim); }
+  .code { display: block; margin-top: 1.5mm; font: 700 5mm/1 "Courier New", Courier, monospace;
+          letter-spacing: 0.05em; white-space: nowrap; }
+  .redeem { display: flex; gap: 4mm; align-items: center; margin-top: 6mm; }
+  /* QR placeholder: 28 mm square. The PDF draws the real QR in this box. */
+  .qr { flex: none; width: 28mm; height: 28mm; border: 0.4mm dashed var(--dim);
+        display: grid; place-items: center; font-size: 2.4mm; color: var(--dim); text-align: center; }
+  .steps { margin: 0; padding-left: 4mm; font-size: 2.9mm; line-height: 1.45; }
+  .steps li { margin-bottom: 1.2mm; }
+  .url { margin-top: auto; font-size: 2.7mm; color: var(--dim); }
+  .url strong { color: var(--ink); }
+
+  @media print {
+    html, body { background: none; }
+    .sheet { margin: 0; box-shadow: none; }
+    .sheet::before, .sheet::after { border-color: #e4e5e4; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <!-- Top-left: FRONT (printed upside down) -->
+  <section class="panel front upside-down" aria-label="Front">
+    <div class="brand">ANYA <span>TENNIS</span></div>
+    <div class="court" aria-hidden="true">
+      <svg viewBox="0 0 120 80" fill="none" stroke="#dfff00" stroke-width="1.4">
+        <path d="M22 72 L38 8 H82 L98 72 Z"/>
+        <path d="M30 40 H90" stroke="#fff" stroke-width="1"/>
+        <path d="M28 58 H92 M33 22 H87 M60 22 V58"/>
+        <circle cx="74" cy="30" r="3.2" fill="#dfff00" stroke="none"/>
+        <path d="M44 62 Q58 18 74 30" stroke="#fff" stroke-dasharray="2 2.5" stroke-width="0.8"/>
+      </svg>
+    </div>
+    <h1>Just the<br><span>rallies.</span></h1>
+    <p class="sub">A gift of <span data-field="months">3 months</span> of Anya Premium</p>
+  </section>
+
+  <!-- Top-right: BACK (printed upside down) -->
+  <section class="panel back upside-down" aria-label="Back">
+    <div class="brand">ANYA <span style="color:var(--dim)">TENNIS</span></div>
+    <p>Anya cuts the dead time out of a tennis match video and hands back a reel
+    of just the points. It runs on iPhone, Android, Mac and Windows, and your
+    video never leaves your device.</p>
+    <p>Gift codes don't expire and have no cash value. Terms:
+    nnewihe.github.io/anya/terms.html</p>
+    <p>anyatennis.com</p>
+  </section>
+
+  <!-- Bottom-left: INSIDE LEFT -->
+  <section class="panel inside-left" aria-label="Inside left">
+    <p class="kicker">FOR</p>
+    <p class="to" data-field="to">Sam</p>
+    <p class="message" data-field="message">Merry Christmas! Now you can finally see that drop shot.</p>
+  </section>
+
+  <!-- Bottom-right: INSIDE RIGHT -->
+  <section class="panel inside-right" aria-label="Inside right">
+    <h2>You've got <span><span data-field="months">3 months</span></span><br>of Anya Premium.</h2>
+
+    <div class="code-box">
+      <span class="label">YOUR GIFT CODE</span>
+      <span class="code" data-field="code">ANYA-7K3M-QX9P-2HDR</span>
+    </div>
+
+    <div class="redeem">
+      <div class="qr" data-field="qr">QR<br>28 × 28 mm<br>redeem.html#code=…</div>
+      <ol class="steps">
+        <li>Scan the code, or go to the address below.</li>
+        <li>Sign in or make an account.</li>
+        <li>Open Anya on your phone or computer and sign in with the same account.</li>
+      </ol>
+    </div>
+
+    <p class="url">Redeem at <strong>anyatennis.com/redeem</strong></p>
+  </section>
+
+</div>
+<script>
+  // ?fold — proofread mode: show the top half the right way up.
+  if (new URLSearchParams(location.search).has("fold")) document.body.classList.add("fold");
+</script>
+</body>
+</html>

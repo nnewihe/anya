@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Give Anya Tennis Premium: 3 months for $12 or a year for $40. Send it by email on the day you choose, or print a card for their stocking.">
+  <title>Give Anya Tennis Premium</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="index.html">ANYA <span>TENNIS</span></a>
+    <div class="nav-actions">
+      <a class="contact-button" href="redeem.html">Redeem a gift</a>
+      <a class="contact-button" href="index.html">Home</a>
+    </div>
+  </header>
+
+  <main class="page">
+
+    <!-- Back from Stripe: paid. -->
+    <section id="state-success" hidden>
+      <h1>Thank you. <span>Your gift is on its way.</span></h1>
+      <div class="note success">
+        <p class="big">Check your inbox.</p>
+        <p>We've emailed your receipt with the gift code and a printable card
+        you can fold and pop in a stocking. If you gave us their email, they'll
+        get the gift on the date you chose.</p>
+        <p>Nothing there in a few minutes? Look in spam, then email
+        <a href="mailto:smarttenniswithandy@gmail.com">smarttenniswithandy@gmail.com</a>
+        and we'll send it again.</p>
+      </div>
+      <p><a class="btn btn-alt" href="gift.html">Give another gift</a></p>
+    </section>
+
+    <!-- Back from Stripe: cancelled. -->
+    <div class="note" id="state-cancel" hidden>
+      <p><strong>No payment was taken.</strong> Your checkout was cancelled. You
+      can change anything below and try again.</p>
+    </div>
+
+    <section id="state-form">
+      <h1>Give them <span>the rallies.</span></h1>
+      <p class="lede">Anya Premium cuts every match they film down to just the
+      points. Pick a length, add a note, and choose whether we email it to them
+      or you print the card yourself.</p>
+
+      <form id="gift-form" novalidate>
+        <h2>HOW LONG</h2>
+        <div class="choices" role="radiogroup" aria-label="Gift length">
+          <label class="choice">
+            <input type="radio" name="months" value="3" checked>
+            <span class="card">
+              <span class="tag">STOCKING STUFFER</span>
+              <span class="amount">$12</span>
+              <span class="per">3 months of Premium</span>
+            </span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="months" value="12">
+            <span class="card">
+              <span class="tag">BEST VALUE</span>
+              <span class="amount">$40</span>
+              <span class="per">12 months of Premium</span>
+            </span>
+          </label>
+        </div>
+
+        <h2>WHO IT'S FOR <span style="color:rgba(255,255,255,.45);letter-spacing:.06em">(OPTIONAL)</span></h2>
+        <div class="field">
+          <label for="recipientName">Their name</label>
+          <input id="recipientName" name="recipientName" type="text" maxlength="80" autocomplete="off">
+          <span class="hint">Printed on the card, so it says who it's for.</span>
+        </div>
+        <div class="field">
+          <label for="recipientEmail">Their email</label>
+          <input id="recipientEmail" name="recipientEmail" type="email" maxlength="200" autocomplete="off">
+          <span class="hint">Leave blank to give it in person. We'll send the
+          code and the card only to you.</span>
+        </div>
+        <div class="field">
+          <label for="deliverAt">Email it to them on</label>
+          <input id="deliverAt" name="deliverAt" type="date" disabled>
+          <span class="hint" id="deliverHint">Add their email to choose a date.</span>
+        </div>
+        <div class="field">
+          <label for="message">Your message <span class="counter" id="counter">0 / 300</span></label>
+          <textarea id="message" name="message" maxlength="300" rows="4"
+                    placeholder="Merry Christmas! Now you can finally see that drop shot."></textarea>
+        </div>
+
+        <div class="msg" id="form-msg" role="alert"></div>
+        <div class="btn-row">
+          <button class="btn" type="submit" id="buy">Continue to payment — $12</button>
+        </div>
+        <p class="meta">You'll pay on Stripe's secure checkout page; we never see
+        your card. Prices are in US dollars, and tax is added where it applies.
+        Gift codes don't expire. They work on iPhone, Android, Mac and Windows:
+        whoever redeems it signs in to Anya with the same account everywhere.
+        See the <a href="https://nnewihe.github.io/anya/terms.html#gifts">gift
+        terms</a>.</p>
+      </form>
+
+      <h2>ALREADY HAVE A CODE?</h2>
+      <p>Redeem it at <a href="redeem.html">the redeem page</a>.</p>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <span>© 2026 Anya Tennis</span>
+    <span>
+      <a href="https://nnewihe.github.io/anya/terms.html">Terms</a> ·
+      <a href="https://nnewihe.github.io/anya/privacy.html">Privacy</a> ·
+      <a href="mailto:smarttenniswithandy@gmail.com">Contact</a>
+    </span>
+  </footer>
+
+  <script>
+    // POST the form to the createGiftCheckout HTTP function and follow the
+    // Stripe Checkout URL it returns. No sign-in: anyone can buy a gift.
+    // Stripe sends the buyer back here with ?status=success or ?status=cancel.
+    (function () {
+      const ENDPOINT = "https://us-central1-anya-tennis-61658.cloudfunctions.net/createGiftCheckout";
+      const PRICES = { 3: "$12", 12: "$40" };
+
+      const form = document.getElementById("gift-form");
+      const buy = document.getElementById("buy");
+      const msg = document.getElementById("form-msg");
+      const email = document.getElementById("recipientEmail");
+      const date = document.getElementById("deliverAt");
+      const deliverHint = document.getElementById("deliverHint");
+      const message = document.getElementById("message");
+      const counter = document.getElementById("counter");
+
+      // ── Back from Stripe ────────────────────────────────────────────────
+      const status = new URLSearchParams(location.search).get("status");
+      if (status === "success") {
+        document.getElementById("state-form").hidden = true;
+        document.getElementById("state-success").hidden = false;
+      } else if (status === "cancel" || status === "cancelled") {
+        document.getElementById("state-cancel").hidden = false;
+      }
+
+      // ── Live bits of the form ───────────────────────────────────────────
+      const months = () => Number(form.querySelector("input[name=months]:checked").value);
+      const label = () => { buy.textContent = `Continue to payment — ${PRICES[months()]}`; };
+      form.querySelectorAll("input[name=months]").forEach((r) => r.addEventListener("change", label));
+      label();
+
+      // Local date as YYYY-MM-DD (toISOString would give tomorrow's date to
+      // anyone east of UTC in the evening).
+      const ymd = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"),
+                          String(d.getDate()).padStart(2, "0")].join("-");
+      const today = new Date();
+      const maxDate = new Date(today); maxDate.setFullYear(today.getFullYear() + 1);
+      date.min = ymd(today);
+      date.max = ymd(maxDate);
+
+      function syncDate() {
+        const has = email.value.trim() !== "";
+        date.disabled = !has;
+        if (!has) date.value = "";
+        deliverHint.textContent = has
+          ? "Leave blank to email them as soon as you've paid. The code still comes to you straight away."
+          : "Add their email to choose a date.";
+      }
+      email.addEventListener("input", syncDate);
+      syncDate();
+
+      const count = () => { counter.textContent = `${message.value.length} / 300`; };
+      message.addEventListener("input", count);
+      count();
+
+      // ── Submit ──────────────────────────────────────────────────────────
+      const fail = (text) => { msg.className = "msg error"; msg.textContent = text; };
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        msg.textContent = "";
+
+        const body = { months: months() };
+        const name = document.getElementById("recipientName").value.trim();
+        const to = email.value.trim();
+        const note = message.value.trim();
+        if (name) body.recipientName = name;
+        if (to) {
+          if (!email.checkValidity()) { fail("Their email address doesn't look right."); email.focus(); return; }
+          body.recipientEmail = to;
+          if (date.value) {
+            if (date.value < date.min || date.value > date.max) {
+              fail("Pick a delivery date between today and a year from now."); date.focus(); return;
+            }
+            body.deliverAt = date.value;
+          }
+        }
+        if (note) body.message = note;
+
+        buy.disabled = true;
+        buy.textContent = "Opening secure checkout…";
+        try {
+          const res = await fetch(ENDPOINT, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.url) {
+            throw new Error(data?.error?.message || data?.error || `HTTP ${res.status}`);
+          }
+          location.href = data.url;
+        } catch (err) {
+          console.warn("createGiftCheckout failed:", err);
+          fail("We couldn't open the checkout just now. Please try again in a minute, " +
+               "or email smarttenniswithandy@gmail.com if it keeps happening.");
+          buy.disabled = false;
+          label();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

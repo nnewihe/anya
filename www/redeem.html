@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Redeem an Anya Tennis gift code and add Premium to your account.">
+  <!-- The code can arrive in this page's #fragment. Fragments never reach a
+       server, and no-referrer keeps the full URL out of any request this page
+       makes, so the code stays between the card and the person holding it. -->
+  <meta name="referrer" content="no-referrer">
+  <title>Redeem a gift — Anya Tennis</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="index.html">ANYA <span>TENNIS</span></a>
+    <div class="nav-actions">
+      <a class="contact-button" href="gift.html">Give a gift</a>
+      <a class="contact-button" href="index.html">Home</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <section id="state-redeem">
+      <h1>Someone thinks <span>you deserve this.</span></h1>
+      <p class="lede">Sign in or create your Anya account, then add your gift
+      code. The Premium time goes on that account.</p>
+
+      <h2>1 · YOUR ACCOUNT</h2>
+      <div class="panel" id="signin"></div>
+
+      <h2>2 · YOUR CODE</h2>
+      <div class="panel">
+        <form id="redeem-form" novalidate>
+          <div class="field" style="margin-top:0">
+            <label for="code">Gift code</label>
+            <input id="code" class="code" type="text" autocomplete="off" autocapitalize="characters"
+                   spellcheck="false" maxlength="40" placeholder="ANYA-XXXX-XXXX-XXXX">
+            <span class="hint">It's on your card or in the gift email.</span>
+          </div>
+          <div class="msg" id="redeem-msg" role="alert"></div>
+          <div class="btn-row">
+            <button class="btn" type="submit" id="redeem" disabled>Sign in above to redeem</button>
+          </div>
+        </form>
+      </div>
+      <p class="meta">Use the account you'll sign in to Anya with. If you
+      already subscribe, the gift is added on top: you won't lose any time you've
+      paid for. See the <a href="https://nnewihe.github.io/anya/terms.html#gifts">gift
+      terms</a>.</p>
+    </section>
+
+    <section id="state-done" hidden>
+      <h1>You're <span>Premium.</span></h1>
+      <div class="note success">
+        <p>Premium on your account now runs until</p>
+        <p class="big" id="until"></p>
+        <p><strong>Open Anya on your phone or computer and sign in with this
+        account</strong> (<span id="done-who"></span>). Your Premium will be
+        there, and it works on every device you sign in on.</p>
+      </div>
+      <p class="meta">Don't have the app yet? Get it for
+      <a href="download.html">Mac and Windows</a>.</p>
+      <div class="btn-row">
+        <button class="btn btn-alt" type="button" id="another">Redeem another code</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <span>© 2026 Anya Tennis</span>
+    <span>
+      <a href="https://nnewihe.github.io/anya/terms.html">Terms</a> ·
+      <a href="https://nnewihe.github.io/anya/privacy.html">Privacy</a> ·
+      <a href="mailto:smarttenniswithandy@gmail.com">Contact</a>
+    </span>
+  </footer>
+
+  <script type="module">
+    import { auth, call, mountSignIn, formatDate } from "./account.js";
+
+    const codeInput = document.getElementById("code");
+    const form = document.getElementById("redeem-form");
+    const button = document.getElementById("redeem");
+    const msg = document.getElementById("redeem-msg");
+    let user = null;
+
+    // ── Prefill from #code=… (the QR on a printed card, the email link) ────
+    // Read from the fragment only, never the query string: a query string is
+    // sent to the web server and lands in its logs.
+    const fromHash = new URLSearchParams(location.hash.slice(1)).get("code");
+    if (fromHash) codeInput.value = tidy(fromHash);
+
+    function tidy(raw) {
+      // Upper-case and drop spaces; the server owns the real canonical form
+      // (dashes, look-alike letters), so nothing cleverer happens here.
+      return raw.toUpperCase().replace(/\s+/g, "");
+    }
+
+    function refresh() {
+      button.disabled = !user;
+      button.textContent = user ? "Redeem gift" : "Sign in above to redeem";
+    }
+
+    mountSignIn(document.getElementById("signin"), (u) => { user = u; refresh(); });
+
+    const fail = (text) => { msg.className = "msg error"; msg.textContent = text; };
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      msg.textContent = "";
+      const code = tidy(codeInput.value);
+      if (!user) { fail("Sign in first, so we know which account to add Premium to."); return; }
+      if (code.length < 8) { fail("Enter the code from your card or email."); codeInput.focus(); return; }
+
+      button.disabled = true;
+      button.textContent = "Redeeming…";
+      try {
+        const res = await call("redeemGiftCode", { code });
+        // Make the new claim reach this browser too, so anything else open
+        // on the site sees Premium without a sign-out.
+        await auth.currentUser?.getIdToken(true).catch(() => {});
+        showDone(res);
+      } catch (err) {
+        const code = String(err?.code || "").replace(/^functions\//, "");
+        if (code === "not-found") {
+          fail("We don't recognise that code. Check it against your card and try again: 0 (zero) and O look alike.");
+        } else if (code === "failed-precondition") {
+          fail("That code has already been redeemed, or it hasn't been activated yet. " +
+               "If you think that's wrong, email smarttenniswithandy@gmail.com with the code.");
+        } else if (code === "unauthenticated") {
+          fail("Your sign-in expired. Sign in again and retry.");
+        } else if (code === "resource-exhausted") {
+          fail("Too many attempts. Wait a few minutes and try again.");
+        } else {
+          fail("Something went wrong redeeming the code. Please try again, or email smarttenniswithandy@gmail.com.");
+        }
+        refresh();
+      }
+    });
+
+    function showDone(res) {
+      document.getElementById("until").textContent =
+        formatDate(res?.until) ?? `${res?.months ?? ""} more months`;
+      document.getElementById("done-who").textContent = user?.email || "the account you just used";
+      document.getElementById("state-redeem").hidden = true;
+      document.getElementById("state-done").hidden = false;
+      // The code is spent; take it out of the address bar and history.
+      history.replaceState(null, "", location.pathname);
+      codeInput.value = "";
+      window.scrollTo(0, 0);
+    }
+
+    document.getElementById("another").addEventListener("click", () => {
+      document.getElementById("state-done").hidden = true;
+      document.getElementById("state-redeem").hidden = false;
+      refresh();
+      codeInput.focus();
+    });
+  </script>
+</body>
+</html>

@@ -13,7 +13,21 @@ A simple GitHub Pages landing page for Anya Tennis.
 - `anya-poster.png` — Anya Tennis promotional poster used as the background
 - `screenshots/` — the five screenshots on `about.html`'s slideshow cards; see the README
   in there for what each one is and what size it wants
+- `gift.html` — buy Premium as a gift (3 or 12 months); POSTs to the
+  `createGiftCheckout` Cloud Function and follows the Stripe Checkout URL.
+  Stripe returns to `?status=success` or `?status=cancel`
+- `redeem.html` — sign in (Firebase JS SDK: Google, Apple, email) and call
+  `redeemGiftCode`. The code arrives in the `#code=` fragment, never the query
+- `delete-account.html` — sign in and call `deleteAccount`; the account
+  deletion URL Google Play asks for
+- `account.js`, `account.css` — the sign-in block and layout those three share
+- `gift-card-template.html` — the A4 quarter-fold (A6) printable gift card the
+  gift PDF mirrors; not linked from the site
 - `CNAME` — the custom domain, `anyatennis.com`
+
+For sign-in to work on the live site, `anyatennis.com` must be in Firebase
+console → Authentication → Settings → Authorized domains, and Apple must be
+enabled as a provider there (with its Services ID).
 
 ## GitHub Pages
 

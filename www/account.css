@@ -1,0 +1,118 @@
+/* Shared by gift.html, redeem.html and delete-account.html.
+
+   style.css gives the palette, body, nav and buttons; this is the document
+   layout from download.html (which keeps its copy inline) plus the form
+   pieces the account pages need. Kept in one file so the three pages that
+   take money or touch an account cannot drift apart visually. */
+
+.page { position: relative; z-index: 2; max-width: 640px; margin: 0 auto;
+        padding: 0 28px 72px; }
+.page h1 { font-size: clamp(34px, 5vw, 50px); font-weight: 900;
+           letter-spacing: -0.02em; line-height: 1.05; margin: 18px 0 12px; }
+.page h1 span { color: var(--lime); }
+.page h2 { font-size: 13px; letter-spacing: 0.18em; font-weight: 700;
+           color: var(--lime); margin: 40px 0 14px; }
+.page p { line-height: 1.6; color: rgba(255, 255, 255, 0.82); }
+.page a { color: var(--lime); }
+.lede { font-size: 17px; }
+
+.nav a.brand { text-decoration: none; color: inherit; }
+.nav a.contact-button { text-decoration: none; display: inline-block; }
+
+/* ── Cards and form fields ─────────────────────────────────────────────── */
+.panel { border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px;
+         padding: 24px; margin: 22px 0; background: rgba(255, 255, 255, 0.03); }
+.panel > :first-child { margin-top: 0; }
+.panel > :last-child { margin-bottom: 0; }
+
+.field { margin: 18px 0 0; }
+.field label { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 700; }
+.field .hint { display: block; margin: 6px 0 0; font-size: 12.5px;
+               color: rgba(255, 255, 255, 0.5); font-weight: 400; }
+.field input, .field textarea {
+  width: 100%; border: 1px solid #454845; border-radius: 9px;
+  padding: 12px 13px; background: #080908; color: white; font: inherit;
+  outline: none;
+}
+.field input:focus, .field textarea:focus {
+  border-color: var(--lime); box-shadow: 0 0 0 2px rgba(223, 255, 0, .12);
+}
+.field input:disabled { opacity: .45; }
+.field textarea { resize: vertical; min-height: 96px; }
+.field input.code { font-family: "SF Mono", Menlo, Consolas, monospace;
+                    font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; }
+.counter { float: right; font-weight: 400; color: rgba(255, 255, 255, 0.45); }
+
+/* Two-up choice of gift length. Real radio inputs, styled as cards, so the
+   keyboard and screen readers get the native behaviour for free. */
+.choices { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 0; }
+.choice { flex: 1 1 200px; position: relative; cursor: pointer; }
+.choice input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.choice .card { display: block; border: 1px solid rgba(255, 255, 255, 0.18);
+                border-radius: 12px; padding: 18px 20px; transition: border-color .15s ease; }
+.choice input:checked + .card { border-color: var(--lime);
+                                box-shadow: 0 0 0 1px var(--lime) inset; }
+.choice input:focus-visible + .card { outline: 2px solid var(--lime); outline-offset: 3px; }
+.choice .tag { display: block; min-height: 16px; font-size: 10.5px; font-weight: 700;
+               letter-spacing: 0.14em; color: var(--lime); }
+.choice .amount { display: block; font-size: 30px; font-weight: 900; margin-top: 2px; }
+.choice .per { display: block; color: rgba(255, 255, 255, 0.62); font-size: 13.5px; margin-top: 4px; }
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+.btn { display: block; width: 100%; text-align: center; text-decoration: none;
+       padding: 15px 22px; border-radius: 999px; font: inherit; font-weight: 700;
+       font-size: 15px; letter-spacing: 0.02em; cursor: pointer;
+       background: var(--lime); color: #101200; border: 2px solid var(--lime);
+       transition: transform .12s ease, box-shadow .12s ease; }
+.btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 18px rgba(223, 255, 0, .35); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn-alt { background: transparent; color: var(--white); border-color: rgba(255, 255, 255, 0.28); }
+.btn-alt:hover:not(:disabled) { border-color: var(--lime); color: var(--lime); box-shadow: none; }
+.btn-danger { background: #ff5a4e; border-color: #ff5a4e; color: #160200; }
+.btn-danger:hover:not(:disabled) { box-shadow: 0 0 18px rgba(255, 90, 78, .35); }
+.btn + .btn, .btn-row { margin-top: 10px; }
+.page .btn { color: #101200; }
+.page .btn-alt { color: var(--white); }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--lime);
+           text-decoration: underline; cursor: pointer; }
+
+/* ── Sign-in block ─────────────────────────────────────────────────────── */
+.providers { display: flex; flex-direction: column; gap: 10px; }
+.providers .btn + .btn { margin-top: 0; }
+.providers .btn { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.providers svg { width: 18px; height: 18px; flex: none; }
+.or { display: flex; align-items: center; gap: 12px; margin: 22px 0 4px;
+      font-size: 12px; letter-spacing: 0.14em; color: rgba(255, 255, 255, 0.45); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid rgba(255, 255, 255, 0.14); }
+.signed-in { display: flex; align-items: center; justify-content: space-between;
+             gap: 12px; flex-wrap: wrap; }
+.signed-in strong { word-break: break-all; }
+
+/* ── Messages ──────────────────────────────────────────────────────────── */
+.msg { border-radius: 10px; padding: 13px 16px; margin: 16px 0 0; font-size: 14.5px;
+       line-height: 1.5; }
+.msg:empty { display: none; }
+.msg.error { background: rgba(255, 90, 78, 0.12); border: 1px solid rgba(255, 90, 78, 0.5); }
+.msg.info { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.16); }
+.note { border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px;
+        padding: 15px 18px; margin: 16px 0; font-size: 14.5px;
+        background: rgba(255, 255, 255, 0.03); }
+.note p { margin: 0 0 8px; }
+.note p:last-child { margin: 0; }
+.success { border-color: var(--lime); }
+.success .big { font-size: 26px; font-weight: 900; color: var(--white); margin: 4px 0 10px; }
+.meta { font-size: 13px; color: rgba(255, 255, 255, 0.55); margin: 12px 0 0; }
+
+[hidden] { display: none !important; }
+
+.page-footer { max-width: 640px; margin: 0 auto; padding: 22px 28px 40px;
+               border-top: 1px solid rgba(255, 255, 255, 0.12);
+               display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between;
+               font-size: 13px; color: rgba(255, 255, 255, 0.5); }
+.page-footer a { color: rgba(255, 255, 255, 0.72); }
+
+@media (max-width: 700px) {
+  .nav { padding: 20px 22px; }
+  .page { padding: 0 22px 56px; }
+  .panel { padding: 20px 18px; }
+}

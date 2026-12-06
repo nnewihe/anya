@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Delete your Anya Tennis account and the data we hold about it.">
+  <title>Delete your account — Anya Tennis</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="account.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="index.html">ANYA <span>TENNIS</span></a>
+    <div class="nav-actions">
+      <a class="contact-button" href="index.html">Home</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <section id="state-delete">
+      <h1>Delete your <span>account.</span></h1>
+      <p class="lede">This permanently deletes your Anya Tennis account and
+      what we hold about it. You can also do this from <strong>Account</strong>
+      inside the app on iPhone, Android, Mac or Windows.</p>
+
+      <h2>WHAT GETS DELETED</h2>
+      <ul class="steps" style="line-height:1.7;padding-left:20px;color:rgba(255,255,255,.82)">
+        <li>Your sign-in and email address.</li>
+        <li>Your Premium status, including any gift time you haven't used.
+            Deleting can't be undone, and that time can't be moved to another
+            account afterwards.</li>
+        <li>The record of your free match and of whether you've had the free
+            trial.</li>
+        <li>A subscription paid through our website (Stripe) is cancelled
+            immediately, with no further charges.</li>
+      </ul>
+      <p>Your videos and reels aren't affected: they were never uploaded, and
+      stay on your phone or computer. Stripe, Apple and Google keep their own
+      records of past payments, as the law requires, and we keep the record of
+      any refund we issued. See the
+      <a href="https://nnewihe.github.io/anya/privacy.html">privacy policy</a>.</p>
+
+      <div class="note" id="store-note">
+        <p><strong>Paying through the App Store or Google Play?</strong> We
+        can't cancel those for you: Apple and Google run them. Cancel in the
+        store as well, or you'll keep being charged.</p>
+        <p><a href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noopener">Manage App Store subscriptions</a>
+        · <a href="https://play.google.com/store/account/subscriptions" target="_blank" rel="noopener">Manage Google Play subscriptions</a></p>
+      </div>
+
+      <h2>1 · SIGN IN TO THE ACCOUNT TO DELETE</h2>
+      <div class="panel" id="signin"></div>
+
+      <h2>2 · CONFIRM</h2>
+      <div class="panel">
+        <form id="delete-form" novalidate>
+          <div class="field" style="margin-top:0">
+            <label for="confirm">Type DELETE to confirm</label>
+            <input id="confirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          </div>
+          <div class="msg" id="delete-msg" role="alert"></div>
+          <div class="btn-row">
+            <button class="btn btn-danger" type="submit" id="delete" disabled>Sign in above first</button>
+          </div>
+        </form>
+      </div>
+      <p class="meta">Can't sign in any more? Email
+      <a href="mailto:smarttenniswithandy@gmail.com?subject=Delete%20my%20Anya%20account">smarttenniswithandy@gmail.com</a>
+      from the address on the account and we'll delete it within 30 days.</p>
+    </section>
+
+    <section id="state-done" hidden>
+      <h1>Your account is <span>deleted.</span></h1>
+      <div class="note success">
+        <p>We've deleted your Anya account and signed you out here. On any
+        phone or computer still signed in, Anya will ask you to sign in again.</p>
+      </div>
+      <div class="note" id="done-store" hidden>
+        <p><strong id="done-store-title"></strong></p>
+        <p id="done-store-body"></p>
+        <p><a class="btn" id="done-store-link" target="_blank" rel="noopener" href="#"></a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <span>© 2026 Anya Tennis</span>
+    <span>
+      <a href="https://nnewihe.github.io/anya/terms.html">Terms</a> ·
+      <a href="https://nnewihe.github.io/anya/privacy.html">Privacy</a> ·
+      <a href="mailto:smarttenniswithandy@gmail.com">Contact</a>
+    </span>
+  </footer>
+
+  <script type="module">
+    import { auth, call, mountSignIn, signOut } from "./account.js";
+
+    const STORES = {
+      apple: {
+        title: "You still have an App Store subscription.",
+        body: "Apple keeps charging it until you cancel. Open Settings → your name → Subscriptions on your iPhone, or use the button below.",
+        link: "https://apps.apple.com/account/subscriptions",
+        label: "Cancel in the App Store",
+      },
+      google: {
+        title: "You still have a Google Play subscription.",
+        body: "Google keeps charging it until you cancel. Open Play Store → your profile → Payments & subscriptions, or use the button below.",
+        link: "https://play.google.com/store/account/subscriptions",
+        label: "Cancel in Google Play",
+      },
+    };
+
+    const form = document.getElementById("delete-form");
+    const confirmInput = document.getElementById("confirm");
+    const button = document.getElementById("delete");
+    const msg = document.getElementById("delete-msg");
+    let user = null;
+
+    function refresh() {
+      const ready = !!user && confirmInput.value.trim().toUpperCase() === "DELETE";
+      button.disabled = !ready;
+      button.textContent = !user ? "Sign in above first"
+        : ready ? `Delete ${user.email || "this account"} permanently` : "Type DELETE to continue";
+    }
+    confirmInput.addEventListener("input", refresh);
+    mountSignIn(document.getElementById("signin"), (u) => { user = u; refresh(); });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (button.disabled) return;
+      msg.textContent = "";
+      button.disabled = true;
+      button.textContent = "Deleting…";
+      try {
+        const res = await call("deleteAccount", {});
+        await signOut(auth).catch(() => {}); // the auth user is already gone server-side
+        showDone(res?.storeSubscription ?? null);
+      } catch (err) {
+        console.warn("deleteAccount failed:", err);
+        const code = String(err?.code || "").replace(/^functions\//, "");
+        msg.className = "msg error";
+        msg.textContent = code === "unauthenticated"
+          ? "Your sign-in expired. Sign in again and retry."
+          : "We couldn't delete the account just now. Nothing was deleted. Please try again, or email smarttenniswithandy@gmail.com.";
+        refresh();
+      }
+    });
+
+    function showDone(store) {
+      document.getElementById("state-delete").hidden = true;
+      document.getElementById("state-done").hidden = false;
+      const s = STORES[store];
+      if (s) {
+        document.getElementById("done-store").hidden = false;
+        document.getElementById("done-store-title").textContent = s.title;
+        document.getElementById("done-store-body").textContent = s.body;
+        const a = document.getElementById("done-store-link");
+        a.href = s.link;
+        a.textContent = s.label;
+      }
+      window.scrollTo(0, 0);
+    }
+  </script>
+</body>
+</html>
