@@ -50,4 +50,56 @@ class PerceptionLogTest {
         assertTrue(file.length() > whole)
         assertEquals(listOf(0, 2, 4, 6, 8), PerceptionLog(file).readAll().map { it.sourceFrame })
     }
+
+    private fun tempLog() = File.createTempFile("perception", ".log").also { it.delete(); it.deleteOnExit() }
+
+    /** What losing power mid-match leaves: the length on disk, the last blocks never written (zeros to a 4 KiB page). */
+    private fun zeroTail(file: File) {
+        val pad = 4096 - (file.length() % 4096).toInt() + 4096
+        file.appendBytes(ByteArray(pad))
+    }
+
+    @Test fun stopsAtAZeroFilledTailAndCutsItOnTheNextAppend() {
+        // Match e94a90a5 on the emulator: entries to frame 2168, then zeros that
+        // decoded as "frame 0, nobody seen", and replay refused them.
+        val file = tempLog()
+        val stride = 4
+        PerceptionLog(file).apply { append((0..10).map { sample(it * stride, CameraSample.None) }); close() }
+        zeroTail(file)
+
+        val log = PerceptionLog(file)
+        assertEquals((0..10).map { it * stride }, log.readAll().map { it.sourceFrame })
+        log.append(listOf(sample(44, CameraSample.Failed)))
+        log.close()
+        assertEquals((0..11).map { it * stride }, PerceptionLog(file).readAll().map { it.sourceFrame })
+    }
+
+    @Test fun stopsAtAGapOrAStepBackwards() {
+        val gapped = tempLog()
+        PerceptionLog(gapped).apply { append(listOf(0, 4, 8, 16, 20).map { sample(it, CameraSample.None) }); close() }
+        assertEquals(listOf(0, 4, 8), PerceptionLog(gapped).readAll().map { it.sourceFrame })
+        assertEquals(listOf(0, 4, 8), PerceptionLog(gapped).reader().asSequence().map { it.sourceFrame }.toList())
+
+        val backwards = tempLog()
+        PerceptionLog(backwards).apply { append(listOf(0, 4, 8, 4, 12).map { sample(it, CameraSample.None) }); close() }
+        assertEquals(listOf(0, 4, 8), PerceptionLog(backwards).readAll().map { it.sourceFrame })
+    }
+
+    @Test fun deferredLogReplaysInOrderAfterBothLogsLostTheirTails() {
+        // Court tapped before recording: both logs written as it goes, both cut short by a power loss.
+        val near = tempLog()
+        val finish = tempLog()
+        PerceptionLog(near).apply { append((0..20).map { sample(it * 4, CameraSample.None) }); close() }
+        PerceptionLog(finish).apply {
+            append((0..17).map { LoggedSample(it * 4, if (it % 3 == 0) CameraSample.Failed else CameraSample.None,
+                PerceivedSample(PassRow(), row(1, it))) })
+            close()
+        }
+        zeroTail(near)
+        zeroTail(finish)
+        val frames = ArrayList<Int>()
+        DeferredLog.readEach(PerceptionLog(near), PerceptionLog(finish)) { frames += it.sourceFrame }
+        // What LiveMatchAnalysis.replay requires: in order, without gaps, from 0.
+        assertEquals((0..17).map { it * 4 }, frames)
+    }
 }

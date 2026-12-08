@@ -40,6 +40,57 @@ object ReelExporter {
         return out
     }
 
+    /**
+     * A key frame, from the picture itself. MediaExtractor's SAMPLE_FLAG_SYNC
+     * is not trusted: on the fragmented master it is missing from most key
+     * frames (seen on a Pixel), which put pieces up to 3 s early. HEVC IRAP
+     * types are 16..23, AVC IDR is 5.
+     *
+     * MediaExtractor hands HEVC/AVC samples out in Annex-B form (each NAL unit
+     * after a 00 00 01 or 00 00 00 01 start code), not the MP4's 4-byte length
+     * prefixes. An encoder that writes its parameter sets in band puts
+     * VPS/SPS/PPS before the picture, so every NAL unit of the sample is looked
+     * at, not just the first; reading only the first (as a length-prefix walk
+     * of an Annex-B sample does) never saw a key frame there, and the reel came
+     * out empty. Length-prefixed samples are still read, should a platform
+     * hand those out.
+     */
+    fun isKeyFrame(data: ByteArray, hevc: Boolean): Boolean {
+        fun key(header: Int) = if (hevc) (header shr 1) and 0x3f in 16..23 else header and 0x1f == 5
+        // Opening on a 4-byte start code: as a length prefix that is a 1-byte
+        // NAL unit, which no picture opens with. (A 3-byte 00 00 01 opening is
+        // also a 256..511-byte length prefix, so it is not taken as Annex B.)
+        val annexB = data.size >= 4 && data[0].toInt() == 0 && data[1].toInt() == 0 &&
+            data[2].toInt() == 0 && data[3].toInt() == 1
+        if (annexB) {
+            // Emulation prevention keeps 00 00 01 out of NAL payloads.
+            var at = 0
+            while (at + 3 < data.size) {
+                if (data[at].toInt() == 0 && data[at + 1].toInt() == 0 && data[at + 2].toInt() == 1) {
+                    if (key(data[at + 3].toInt() and 0xff)) return true
+                    at += 3
+                } else {
+                    at++
+                }
+            }
+            return false
+        }
+        var at = 0
+        while (at + 5 <= data.size) {
+            val length = ((data[at].toInt() and 0xff) shl 24) or ((data[at + 1].toInt() and 0xff) shl 16) or
+                ((data[at + 2].toInt() and 0xff) shl 8) or (data[at + 3].toInt() and 0xff)
+            if (key(data[at + 4].toInt() and 0xff)) return true
+            if (length <= 0) break
+            at += 4 + length
+        }
+        return false
+    }
+
+    /** A reel the muxer wrote with no video, or no time, is a failure, never "ready". */
+    fun checkNotEmpty(videoSamples: Int, durationUs: Long) {
+        if (videoSamples <= 0 || durationUs <= 0) throw IOException("Making the reel failed: no video was copied from the recording.")
+    }
+
     fun export(manifest: MatchManifest, segments: List<Pair<Double, Double>>, to: File) {
         val cuts = pieces(segments, manifest.parts, manifest.sourceFPS)
         if (cuts.isEmpty()) throw IOException("No points were found in this recording.")
@@ -49,6 +100,7 @@ object ReelExporter {
         var videoOut = -1
         var audioOut = -1
         var cursorUs = 0L
+        var videoSamples = 0
         val buffer = ByteBuffer.allocateDirect(8 * 1024 * 1024)
         val info = MediaCodec.BufferInfo()
         val frameUs = (1e6 / manifest.sourceFPS).toLong()
@@ -78,6 +130,7 @@ object ReelExporter {
                             if (keyUs < 0) keyUs = time
                             info.set(0, size, cursorUs + (time - keyUs), if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
                             muxer.writeSampleData(videoOut, buffer, info)
+                            videoSamples++
                             lastUs = maxOf(lastUs, time)
                         }
                         if (keyUs < 0) continue   // nothing of this piece is in the file
@@ -95,6 +148,7 @@ object ReelExporter {
                 }
             }
             if (videoOut < 0) throw IOException("No points were found in this recording.")
+            checkNotEmpty(videoSamples, cursorUs)
             muxer.stop()
         } catch (error: Throwable) {
             runCatching { muxer.release() }
@@ -166,25 +220,7 @@ object ReelExporter {
             write(sample.time, sample.data.size, sample.key)
         }
 
-        /**
-         * A key frame, from the picture itself. MediaExtractor's SAMPLE_FLAG_SYNC
-         * is not trusted: on the fragmented master it is missing from most key
-         * frames (seen on a Pixel), which put pieces up to 3 s early. Samples are
-         * 4-byte length-prefixed NAL units; HEVC IRAP types are 16..23, AVC IDR is 5.
-         */
-        private fun isKeyFrame(data: ByteArray): Boolean {
-            var at = 0
-            while (at + 5 <= data.size) {
-                val length = ((data[at].toInt() and 0xff) shl 24) or ((data[at + 1].toInt() and 0xff) shl 16) or
-                    ((data[at + 2].toInt() and 0xff) shl 8) or (data[at + 3].toInt() and 0xff)
-                val header = data[at + 4].toInt() and 0xff
-                if (hevc) { if ((header shr 1) and 0x3f in 16..23) return true }
-                else if (header and 0x1f == 5) return true
-                if (length <= 0) break
-                at += 4 + length
-            }
-            return false
-        }
+        private fun isKeyFrame(data: ByteArray) = ReelExporter.isKeyFrame(data, hevc)
 
         /** Audio samples in [fromUs, endUs): every audio frame is a sync frame. */
         fun copyAudio(fromUs: Long, endUs: Long, buffer: ByteBuffer, write: (time: Long, size: Int) -> Unit) {

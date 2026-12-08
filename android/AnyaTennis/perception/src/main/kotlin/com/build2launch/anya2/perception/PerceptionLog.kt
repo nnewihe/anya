@@ -13,6 +13,13 @@
 //   per person: 4 x f32 box, f32 confidence, 51 x f32 keypoints
 // A kill mid-append leaves a torn last entry; reading stops before it, and
 // the next append starts by cutting the file back to the last whole entry.
+//
+// Losing power (or the emulator restarting) can leave worse: the file's length
+// reached the disk but its last blocks did not, so it ends in zeros. Seven zero
+// bytes are a valid-looking entry (frame 0, nobody seen), so whole entries are
+// also checked against the log's invariant, one entry per pose sample, in
+// order, evenly spaced: reading stops at the first entry that breaks it, and
+// the next append cuts the file back there. What is lost is re-analysed.
 package com.build2launch.anya2.perception
 
 import com.build2launch.anya2.engine.Homography
@@ -45,33 +52,49 @@ class PerceptionLog(val file: File) {
         return samples
     }
 
-    /** Visit every whole entry in order. Returns the byte length they cover. */
+    /** Visit every whole, consistent entry in order. Returns the byte length they cover. */
     fun readEach(body: (LoggedSample) -> Unit): Long {
         if (!file.exists()) { knownValidBytes = 0; return 0 }
-        val bytes = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-        var offset = 0
-        while (true) {
-            val (sample, length) = decode(bytes, offset) ?: break
-            body(sample)
-            offset += length
-        }
-        knownValidBytes = offset.toLong()
-        return offset.toLong()
+        val entries = Entries(ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN))
+        while (entries.hasNext()) body(entries.next())
+        knownValidBytes = entries.validBytes.toLong()
+        return entries.validBytes.toLong()
     }
 
-    /** The whole entries in order, one at a time (for walking two logs together). */
-    fun reader(): Iterator<LoggedSample> {
-        val bytes = ByteBuffer.wrap(if (file.exists()) file.readBytes() else ByteArray(0)).order(ByteOrder.LITTLE_ENDIAN)
-        return object : Iterator<LoggedSample> {
-            private var offset = 0
-            private var next = decode(bytes, 0)
-            override fun hasNext() = next != null
-            override fun next(): LoggedSample {
-                val (sample, length) = next ?: throw NoSuchElementException()
-                offset += length
-                next = decode(bytes, offset)
-                return sample
+    /** The whole, consistent entries in order, one at a time (for walking two logs together). */
+    fun reader(): Iterator<LoggedSample> =
+        Entries(ByteBuffer.wrap(if (file.exists()) file.readBytes() else ByteArray(0)).order(ByteOrder.LITTLE_ENDIAN))
+
+    /** Decodes entries front to back, ending at a torn entry or the first that breaks the log's order. */
+    private class Entries(private val bytes: ByteBuffer) : Iterator<LoggedSample> {
+        var validBytes = 0
+            private set
+        private var previous: Int? = null
+        private var step: Int? = null
+        private var next = advance()
+
+        private fun advance(): Pair<LoggedSample, Int>? {
+            val decoded = decode(bytes, validBytes) ?: return null
+            val frame = decoded.first.sourceFrame
+            val last = previous
+            if (last != null) {
+                if (frame <= last) return null
+                val known = step
+                if (known != null && frame - last != known) return null
+                step = frame - last
+            } else if (frame < 0) {
+                return null
             }
+            return decoded
+        }
+
+        override fun hasNext() = next != null
+        override fun next(): LoggedSample {
+            val (sample, length) = next ?: throw NoSuchElementException()
+            validBytes += length
+            previous = sample.sourceFrame
+            next = advance()
+            return sample
         }
     }
 

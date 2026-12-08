@@ -7,7 +7,9 @@ import com.build2launch.anyatennis.output.ReelExporter
 import com.build2launch.anyatennis.storage.MatchManifest
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class AppLogicTest {
@@ -40,6 +42,42 @@ class AppLogicTest {
         assertEquals(8.0, pieces[0].start, 1e-9); assertEquals(10.0, pieces[0].end, 1e-9)
         assertEquals(0.0, pieces[1].start, 1e-9); assertEquals(12.0 - 10.2, pieces[1].end, 1e-9)
         assertEquals(15.0 - 10.2, pieces[2].start, 1e-9)
+    }
+
+    private fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
+
+    @Test
+    fun keyFramesAreFoundInAnnexBSamplesWithInBandParameterSets() {
+        // The emulator's master, as MediaExtractor hands it out: start codes,
+        // then VPS (0x40), SPS (0x42), PPS (0x44) and a CRA picture (0x2a).
+        // The old length-prefix walk stopped after the VPS: no key frames, empty reel.
+        val keyAnnexB = bytes(0, 0, 0, 1, 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff,
+            0, 0, 0, 1, 0x42, 0x01, 0x01, 0x01, 0x40,
+            0, 0, 0, 1, 0x44, 0x01, 0xc0, 0x18,
+            0, 0, 0, 1, 0x2a, 0x01, 0xac, 0x3b, 0x17)
+        val deltaAnnexB = bytes(0, 0, 0, 1, 0x02, 0x01, 0xd0, 0xca, 0x11, 0x22)
+        assertTrue(ReelExporter.isKeyFrame(keyAnnexB, hevc = true))
+        assertFalse(ReelExporter.isKeyFrame(deltaAnnexB, hevc = true))
+        // 3-byte start codes between NAL units.
+        assertTrue(ReelExporter.isKeyFrame(bytes(0, 0, 0, 1, 0x40, 0x01, 0x0c, 0, 0, 1, 0x26, 0x01, 0xaf), hevc = true))
+        // AVC: SPS, PPS, IDR.
+        assertTrue(ReelExporter.isKeyFrame(bytes(0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x65, 0x88), hevc = false))
+        assertFalse(ReelExporter.isKeyFrame(bytes(0, 0, 0, 1, 0x41, 0x9a, 0x02), hevc = false))
+    }
+
+    @Test
+    fun keyFramesAreStillFoundInLengthPrefixedSamples() {
+        val key = bytes(0, 0, 0, 3, 0x40, 0x01, 0x0c, 0, 0, 0, 3, 0x26, 0x01, 0xaf)
+        val delta = bytes(0, 0, 1, 0x00, 0x02, 0x01) + ByteArray(254)   // 256-byte TRAIL_R: opens 00 00 01
+        assertTrue(ReelExporter.isKeyFrame(key, hevc = true))
+        assertFalse(ReelExporter.isKeyFrame(delta, hevc = true))
+    }
+
+    @Test
+    fun anEmptyReelIsAFailureNotSuccess() {
+        assertThrows(java.io.IOException::class.java) { ReelExporter.checkNotEmpty(0, 0) }
+        assertThrows(java.io.IOException::class.java) { ReelExporter.checkNotEmpty(1, 0) }
+        ReelExporter.checkNotEmpty(300, 10_000_000)
     }
 
     @Test
