@@ -53,6 +53,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.build2launch.anyatennis.R
@@ -243,9 +247,12 @@ fun Badge(icon: ImageVector, tint: Color, size: Dp = 92.dp) {
 /** A filled rounded field with a placeholder, for dark cards (FilledFieldStyle). */
 @Composable
 fun FilledField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
-                singleLine: Boolean = true, minLines: Int = 1, maxLines: Int = 1) {
+                singleLine: Boolean = true, minLines: Int = 1, maxLines: Int = 1,
+                password: Boolean = false, keyboardType: KeyboardType = KeyboardType.Text) {
     BasicTextField(
         value, onChange, modifier = modifier,
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType),
         singleLine = singleLine, minLines = minLines, maxLines = if (singleLine) 1 else maxLines,
         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
         cursorBrush = SolidColor(Theme.accent),

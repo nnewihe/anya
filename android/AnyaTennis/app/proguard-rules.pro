@@ -12,3 +12,13 @@
 -keepclasseswithmembers class ** { kotlinx.serialization.KSerializer serializer(...); }
 -keep,includedescriptorclasses class com.build2launch.**$$serializer { *; }
 -keepclassmembers class com.build2launch.** { *** Companion; }
+# Premium. Firebase Auth/Functions and Play Billing ship their own consumer rules;
+# these cover what we reach by reflection or name.
+# Credential Manager loads its Play Services provider by class name.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+# Play Billing's AIDL interface.
+-keep class com.android.vending.billing.** { *; }
+# Callable results are plain Maps/Lists read by key; keep our parse types' names for crash reports.
+-keep class com.build2launch.anyatennis.account.** { *; }

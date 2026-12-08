@@ -37,6 +37,11 @@ data class MatchManifest(
     val savedRawToGallery: Boolean = false,
     val upload: Upload = Upload(),
     val lastError: String? = null,
+    // Premium (Android only; iOS keeps its own): how this match was let through the
+    // gate (unlimited | free | grace | unconfigured), null until it has been; and
+    // what it is waiting for when it hasn't (signIn | premium | network).
+    val premium: String? = null,
+    val waiting: String? = null,
 ) {
     @Serializable
     enum class State {
@@ -130,11 +135,15 @@ data class MatchManifest(
         require(upload.sessionURL == null || upload.sessionURL!!.startsWith(YOUTUBE_UPLOAD_PREFIX), "sessionURL")
         require(upload.privacy in listOf("private", "unlisted", "public"), "privacy")
         require(info.players.size == 4, "players")
+        require(premium == null || premium in PREMIUM_KINDS, "premium")
+        require(waiting == null || waiting in WAITING_FOR, "waiting")
         return this
     }
 
     companion object {
         const val REEL_FILE = "reel.mp4"
+        val PREMIUM_KINDS = setOf("unlimited", "free", "grace", "unconfigured")
+        val WAITING_FOR = setOf("signIn", "premium", "network")
         const val YOUTUBE_UPLOAD_PREFIX = "https://www.googleapis.com/upload/youtube/v3/videos?"
         private val PART = Regex("""^part-\d{3}\.mp4$""")
         private val NEAR = Regex("""^proxies/near-\d{5}\.mp4$""")
