@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -27,12 +26,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.ArrowBackIosNew
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VideoCall
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.safeDrawingPadding
+import kotlinx.coroutines.delay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -65,19 +68,27 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
         when (val screen = model.screen) {
             AppModel.Screen.Home -> HomeScreen(model, requestPermissions)
             AppModel.Screen.List -> MatchListScreen(model, requestPermissions)
+            AppModel.Screen.Settings -> SettingsScreen(model)
             AppModel.Screen.Setup -> SetupScreen(model)
+            AppModel.Screen.Calibrate -> CalibrateScreen(model)
             AppModel.Screen.Court -> CourtTapScreen(model)
             AppModel.Screen.Record -> RecordScreen(model)
             AppModel.Screen.Paused -> PausedScreen(model)
             AppModel.Screen.Finish -> FinishScreen(model)
             is AppModel.Screen.Detail -> MatchDetailScreen(model, screen.id)
+            AppModel.Screen.SignIn -> SignInScreen(model)
+            AppModel.Screen.Paywall -> PaywallScreen(model)
+            AppModel.Screen.Account -> AccountScreen(model)
         }
+        model.notice?.let { NoticeBanner(it) { model.notice = null } }
     }
     // Back goes where the screen's own back button goes.
     when (model.screen) {
-        AppModel.Screen.List, AppModel.Screen.Setup -> BackHandler { model.showHome() }
+        AppModel.Screen.List, AppModel.Screen.Setup, AppModel.Screen.Settings -> BackHandler { model.showHome() }
+        AppModel.Screen.Calibrate -> BackHandler { model.backToSetup() }
         AppModel.Screen.Court -> BackHandler { model.showMatches() }
         is AppModel.Screen.Detail -> BackHandler { model.showMatches() }
+        AppModel.Screen.SignIn, AppModel.Screen.Paywall, AppModel.Screen.Account -> BackHandler { model.closeAccountScreen() }
         else -> {}
     }
     model.error?.let { message ->
@@ -88,6 +99,20 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
             confirmButton = { TextButton(onClick = { model.error = null }) { Text("OK") } },
             containerColor = Theme.cardRaised,
         )
+    }
+}
+
+/** A non-blocking message across the top; goes by itself after a while, or on a tap. */
+@Composable
+private fun NoticeBanner(text: String, onDismiss: () -> Unit) {
+    LaunchedEffect(text) { delay(10_000); onDismiss() }
+    Box(Modifier.fillMaxWidth().safeDrawingPadding().padding(top = 64.dp, start = 16.dp, end = 16.dp), contentAlignment = Alignment.TopCenter) {
+        Row(Modifier.widthIn(max = 560.dp).clip(Theme.cardShape).clickable(onClick = onDismiss).glass(Theme.cardShape)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Filled.WorkspacePremium, null, tint = Theme.warning, modifier = Modifier.size(22.dp))
+            Text(text, fontSize = 15.sp)
+        }
     }
 }
 
@@ -118,17 +143,17 @@ fun MatchListScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
 
     LazyVerticalGrid(
         GridCells.Adaptive(250.dp),
-        Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.showHome() }
+                CircleIconButton(Icons.Filled.ArrowBackIosNew, "Back") { model.showHome() }
                 Text("My matches", style = Theme.display(30, FontWeight.Black))
                 Spacer(Modifier.weight(1f))
-                PrimaryButton("New match", { requestPermissions { model.newMatch() } }, icon = Icons.Filled.FiberManualRecord)
+                PrimaryButton("New match", { requestPermissions { model.newMatch() } }, icon = Icons.Outlined.RadioButtonChecked)
             }
         }
         if (unfinished.isNotEmpty()) {
@@ -201,7 +226,8 @@ private fun subtitle(match: MatchManifest): String {
 @Composable
 private fun InterruptedCard(match: MatchManifest, model: AppModel, requestPermissions: (() -> Unit) -> Unit, onDelete: () -> Unit) {
     val waitingForCourt = match.state == MatchManifest.State.needsCourt
-    Row(Modifier.fillMaxWidth().card(14.dp, (if (waitingForCourt) Theme.accent else Theme.warning).copy(alpha = 0.10f)),
+    val waitingFor = match.waiting.takeIf { match.state == MatchManifest.State.failed }
+    Row(Modifier.fillMaxWidth().card(14.dp, (if (waitingForCourt || waitingFor != null) Theme.accent else Theme.warning).copy(alpha = 0.10f)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         MatchThumbnail(match.id, Modifier.size(120.dp, 68.dp).clip(RoundedCornerShape(12.dp)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -216,13 +242,20 @@ private fun InterruptedCard(match: MatchManifest, model: AppModel, requestPermis
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (waitingForCourt) {
                 PrimaryButton("Tap the court", { model.finish(match) }, icon = Icons.Filled.TouchApp)
+            } else if (waitingFor == "signIn" && model.auth.user == null) {
+                PrimaryButton("Sign in", { model.showSignIn(forMatch = match.id) })
+            } else if (waitingFor == "premium" && !model.entitlement.isPremium) {
+                PrimaryButton("Get Premium", { model.showPaywall(forMatch = match.id) }, icon = Icons.Filled.WorkspacePremium)
+                SecondaryButton("Try again", { model.finish(match) })
+            } else if (waitingFor != null) {
+                PrimaryButton("Make the reel", { model.finish(match) })
             } else {
                 if (match.state == MatchManifest.State.paused || match.state == MatchManifest.State.calibrated) {
                     PrimaryButton(if (match.parts.isEmpty()) "Record" else "Resume", { requestPermissions { model.resume(match) } }, tint = Theme.record)
                 }
                 if (match.parts.isNotEmpty()) SecondaryButton("Finish", { model.finish(match) })
             }
-            SecondaryButton(null, onDelete, icon = Icons.Filled.Delete, tint = Theme.record)
+            SecondaryButton(null, onDelete, icon = Icons.Outlined.Delete, tint = Theme.record)
         }
     }
 }

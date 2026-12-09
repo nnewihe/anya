@@ -3,13 +3,18 @@
 // match is open, keeps the manifest saved at every step, and publishes what the
 // screens show.
 //
-//   create()             a new match: no court yet
+//   create()             a new match: no court yet (court after Stop), or
+//                        with the corners tapped on the live preview (court
+//                        before recording: everything is analysed live)
 //   startRecording()     begin a part (the first, or after an interruption);
-//                        the near pose pass runs live (AnalysisScheduler)
+//                        the near pose pass runs live (AnalysisScheduler), and
+//                        with the court known the far pass and camera track too
 //   pauseRecording()     end the part (camera taken, a writer failed)
-//   stop()               end the part; the match then needs its court
+//   stop()               end the part; the match then needs its court, unless
+//                        it has one
 //   setCourt(...)        the four corners, tapped on a recorded frame
-//   finish()             the far pass + camera track (CourtFinisher), the reel
+//   finish()             the far pass + camera track for whatever live analysis
+//                        didn't cover (CourtFinisher), the reel
 //
 // The frame thread only touches the recorders; manifest changes happen on the
 // main thread.
@@ -34,6 +39,7 @@ import com.build2launch.anya2.perception.PerceiveRules
 import com.build2launch.anyatennis.BuildConfig
 import com.build2launch.anyatennis.analysis.AnalysisScheduler
 import com.build2launch.anyatennis.analysis.CourtFinisher
+import com.build2launch.anyatennis.capture.CaptureResolution
 import com.build2launch.anyatennis.capture.FramePipeline
 import com.build2launch.anyatennis.capture.MasterRecorder
 import com.build2launch.anyatennis.capture.PartRecorder
@@ -52,6 +58,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.util.UUID
+import kotlin.math.roundToInt
 
 class MatchController(manifest: MatchManifest, private val context: Context) {
     var manifest by mutableStateOf(manifest)
@@ -62,7 +69,7 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
     var recordingSince by mutableStateOf<Long?>(null)
         private set
     var finishingStep by mutableStateOf("")
-        private set
+        internal set
     var finishProgress by mutableStateOf<CourtFinisher.Progress?>(null)
         private set
     var error by mutableStateOf<String?>(null)
@@ -94,8 +101,9 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
 
     suspend fun startRecording(pipeline: FramePipeline, cameraClockIsBoottime: Boolean, withAudio: Boolean) {
         if (isRecording || endingPart) return
+        val resolution = CaptureResolution.forSource(manifest.sourceWidth, manifest.sourceHeight)
         if (!BuildConfig.DEBUG || !isEmulator()) {
-            if (MatchStore.freeBytes() < 10_000_000_000L) throw SetupError("Less than 10 GB free. A match needs about 15 GB an hour.")
+            if (MatchStore.freeBytes() < resolution.minimumFreeBytes) throw SetupError(storageMessage(resolution))
         }
         analysisScheduler()   // restores from the log before new segments arrive
         val m = manifest
@@ -103,10 +111,15 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
         val cameraStep = CameraRules.sampleStep(m.sourceFPS)
         val firstFrame = nextPartStart(m.parts, cameraStep * stride / gcd(cameraStep, stride))
         val file = MatchManifest.partFile(m.parts.size + 1)
+        // Court before recording: the far band is cut out as its own proxy stream.
+        val band = if (m.isLiveCourt) m.band?.let { b ->
+            val far = FarBand(b.x1, b.y1, b.x2, b.y2, 1.0, 1.0)
+            ProxyRecorder.BandRect(far.x1, far.y1, far.encodedWidth, far.encodedHeight)
+        } else null
         val part = withContext(Dispatchers.IO) {
             val master = MasterRecorder(MatchStore.file(file, m.id), m.sourceWidth, m.sourceHeight, m.sourceFPS,
-                withAudio, cameraClockIsBoottime)
-            val proxies = ProxyRecorder(MatchStore.folder(m.id),
+                resolution.masterBitRate, withAudio, cameraClockIsBoottime)
+            val proxies = ProxyRecorder(MatchStore.folder(m.id), band,
                 m.sourceFPS, stride, firstFrame, (m.segments.maxOfOrNull { it.index } ?: 0) + 1,
             ) { segment -> main.launch { segmentFinished(segment) } }
             PartRecorder(master, proxies, firstFrame) { problem -> main.launch { recordingFailed(problem) } }
@@ -151,17 +164,12 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
      * must be a frame of this recording.
      */
     fun setCourt(corners: List<Point2>, frame: BgrImage, sample: Int) {
-        val band = FarBand.from(Homography.fromCourtCorners(corners), manifest.sourceWidth, manifest.sourceHeight)
-        if (band.width <= 32 || band.height <= 32) {
-            throw SetupError("Those corners put the far baseline outside the picture. Check the far corners and try again.")
-        }
-        CalibrationFrame.save(frame, manifest.id)
+        val withCourt = courtFrom(corners, frame, manifest,
+            "Those corners put the far baseline outside the picture. Check the far corners and try again.")
         CourtFinisher.reset(manifest.id)
-        update {
-            it.copy(courtCorners = corners.map { c -> MatchManifest.Point(c.x, c.y) },
-                band = MatchManifest.Band(band.x1, band.y1, band.x2, band.y2), calibrationSample = sample,
-                state = MatchManifest.State.finishing, lastError = null)
-        }
+        // Tapped after Stop now, whatever the match began as: its live analysis (if any) is over.
+        if (manifest.liveCourt == true) close()
+        update { withCourt(it).copy(calibrationSample = sample, liveCourt = false, state = MatchManifest.State.finishing, lastError = null) }
     }
 
     /**
@@ -185,7 +193,7 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
             } catch (failure: NoFeaturesInCalibrationFrame) {
                 // The tapped frame can't anchor the camera track: tap again on another.
                 val message = "That frame can't anchor the court (too dark or blurred). Pick another frame and tap the corners again."
-                update { it.copy(courtCorners = null, band = null, state = MatchManifest.State.needsCourt, lastError = message) }
+                update { it.copy(courtCorners = null, band = null, liveCourt = false, state = MatchManifest.State.needsCourt, lastError = message) }
                 finishingStep = ""
                 error = message
                 return
@@ -281,6 +289,11 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
         made
     }
 
+    /** "Less than N GB free…", for the size being recorded. */
+    private fun storageMessage(resolution: CaptureResolution): String =
+        "Less than ${resolution.minimumFreeBytes / 1_000_000_000} GB free. A match at ${resolution.label} needs about " +
+            "${resolution.gigabytesPerHour} GB an hour."
+
     private fun save() {
         try { MatchStore.save(manifest) } catch (failure: Throwable) { error = "Could not save the match: ${failure.message}" }
     }
@@ -296,6 +309,51 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
             MatchStore.create(manifest)
             return MatchController(manifest, context)
         }
+
+        /**
+         * A new match whose court was tapped on the live preview before recording
+         * (`frame`: the 960x540 analysis frame the corners were tapped on). Its
+         * analysis runs it all live, so the reel is ready soon after Stop.
+         */
+        fun create(corners: List<Point2>, frame: BgrImage, context: Context,
+                   sourceWidth: Int, sourceHeight: Int, sourceFPS: Double): MatchController {
+            val blank = MatchManifest(
+                id = UUID.randomUUID().toString(), createdAt = Instant.now().toString(), state = MatchManifest.State.calibrated,
+                sourceWidth = sourceWidth, sourceHeight = sourceHeight, sourceFPS = sourceFPS, liveCourt = true)
+            // Checked before the folder exists, so a refused court leaves nothing behind.
+            val withCourt = courtFrom(corners, frame, blank,
+                "The far baseline isn't in the picture. Aim the camera so the whole court shows.", save = false)
+            val manifest = withCourt(blank)
+            MatchStore.create(manifest)
+            CalibrationFrame.save(frame, manifest.id)
+            return MatchController(manifest, context)
+        }
+
+        /**
+         * The court from four corners (analysis px: near-left, near-right, far-right,
+         * far-left) tapped on `frame`, shared by both ways of tapping it: checks the
+         * far band, saves the frame (the camera track's reference) unless `save` is
+         * false, and returns how to put corners and band into a manifest.
+         */
+        private fun courtFrom(corners: List<Point2>, frame: BgrImage, manifest: MatchManifest, refused: String,
+                          save: Boolean = true): (MatchManifest) -> MatchManifest {
+            val band = FarBand.from(Homography.fromCourtCorners(corners), manifest.sourceWidth, manifest.sourceHeight)
+            if (bandTooSmall(band)) throw SetupError(refused)
+            if (save) CalibrationFrame.save(frame, manifest.id)
+            return { m ->
+                m.copy(courtCorners = corners.map { c -> MatchManifest.Point(c.x, c.y) },
+                    band = MatchManifest.Band(band.x1, band.y1, band.x2, band.y2))
+            }
+        }
+
+        /**
+         * Whether the far band is too small to look for a player in: at most 8
+         * analysis pixels across or high (32 source pixels at 4K, as before; 16 at
+         * 1080p, so a 1080p recording accepts the same courts as 4K).
+         */
+        fun bandTooSmall(band: FarBand): Boolean =
+            band.width <= MatchManifest.minimumBand((band.scaleX * Court.ANALYSIS_WIDTH).roundToInt()) ||
+                band.height <= MatchManifest.minimumBand((band.scaleY * Court.ANALYSIS_HEIGHT).roundToInt(), Court.ANALYSIS_HEIGHT)
 
         /** Where the next part starts on the timeline: after the previous one, on the grid where pose and camera samples coincide. */
         fun nextPartStart(parts: List<MatchManifest.Part>, grid: Int): Int {

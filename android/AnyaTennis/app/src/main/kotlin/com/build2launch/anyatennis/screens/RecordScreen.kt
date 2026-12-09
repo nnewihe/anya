@@ -1,5 +1,5 @@
 // RecordScreen.kt -- while recording (RecordView.swift's twin): the camera picture
-// with the tapped court on it, and what live analysis is doing -- how far behind
+// (with the court on it when it was tapped before recording), and what live analysis is doing -- how far behind
 // the camera it is, whether it sees the players, and anything that needs
 // attention (heat, storage). PausedScreen: after the camera was taken or a
 // writer failed.
@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.SportsTennis
@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.build2launch.anyatennis.app.AppModel
+import com.build2launch.anyatennis.capture.CaptureResolution
 import com.build2launch.anyatennis.storage.MatchStore
 import kotlinx.coroutines.delay
 
@@ -70,6 +71,14 @@ fun RecordScreen(model: AppModel) {
 
     Box(Modifier.fillMaxSize().background(Color.Black).onSizeChanged { size = it }) {
         CameraPreview(model.pipeline)
+        // Court tapped before recording: it over the preview, so a moved camera is obvious.
+        val corners = controller?.manifest?.takeIf { it.isLiveCourt }?.courtCorners.orEmpty()
+        Canvas(Modifier.fillMaxSize()) {
+            if (corners.size != 4) return@Canvas
+            val points = corners.map { mapping.toView(it.x, it.y) }
+            drawPath(Path().apply { moveTo(points[0].x, points[0].y); points.drop(1).forEach { lineTo(it.x, it.y) }; close() },
+                Theme.court.copy(alpha = 0.6f), style = Stroke(width = 1.5.dp.toPx()))
+        }
         Row(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
             Column(Modifier.fillMaxHeight()) {
                 tick.let { _ -> StatusBar(model) }
@@ -80,10 +89,15 @@ fun RecordScreen(model: AppModel) {
         }
     }
     if (confirmStop) {
+        val hasCourt = controller?.manifest?.hasCourt == true
         AlertDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text("Stop recording?") },
-            confirmButton = { TextButton(onClick = { confirmStop = false; model.stop() }) { Text("Stop and tap the court", color = Theme.record) } },
+            title = { Text(if (hasCourt) "Stop recording and make the reel?" else "Stop recording?") },
+            confirmButton = {
+                TextButton(onClick = { confirmStop = false; model.stop() }) {
+                    Text(if (hasCourt) "Stop and make the reel" else "Stop and tap the court", color = Theme.record)
+                }
+            },
             dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Keep recording") } },
             containerColor = Theme.cardRaised,
         )
@@ -97,6 +111,8 @@ private fun StatusBar(model: AppModel) {
     val recorded = controller?.secondsRecorded ?: 0.0
     val behind = maxOf(0.0, recorded - (status?.secondsAnalysed ?: 0.0))
     val freeGB = MatchStore.freeBytes() / 1e9
+    // Warn with an hour's recording left, at the size being recorded.
+    val hourGB = controller?.manifest?.let { CaptureResolution.forSource(it.sourceWidth, it.sourceHeight).gigabytesPerHour } ?: 15
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.background(Theme.record.copy(alpha = 0.85f), CircleShape).padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,9 +122,11 @@ private fun StatusBar(model: AppModel) {
         Row(Modifier.glass(CircleShape).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             StatusLabel(Icons.Filled.GraphicEq, "analysis ${behind.toInt()} s behind")
-            StatusLabel(Icons.Filled.SportsTennis, "near players ${status?.nearPlayers ?: 0}")
+            val far = status?.farPlayers
+            StatusLabel(Icons.Filled.SportsTennis,
+                if (far != null) "near ${status.nearPlayers} · far $far" else "near players ${status?.nearPlayers ?: 0}")
             if (status?.pausedForHeat == true) StatusLabel(Icons.Filled.Thermostat, "phone hot: analysis paused", Theme.warning)
-            if (freeGB < 15) StatusLabel(Icons.Filled.Storage, "${freeGB.toInt()} GB left", Theme.warning)
+            if (freeGB < hourGB) StatusLabel(Icons.Filled.Storage, "${freeGB.toInt()} GB left", Theme.warning)
         }
     }
 }
@@ -143,8 +161,9 @@ fun PausedScreen(model: AppModel) {
                 textAlign = TextAlign.Center, color = Theme.secondary, modifier = Modifier.widthIn(max = 500.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrimaryButton("Resume recording", { model.current?.manifest?.let { model.resume(it) } },
-                    icon = Icons.Filled.FiberManualRecord, tint = Theme.record, large = true)
-                SecondaryButton("Stop and tap the court", { model.current?.manifest?.let { model.finish(it) } })
+                    icon = Icons.Outlined.RadioButtonChecked, tint = Theme.record, large = true)
+                SecondaryButton(if (model.current?.manifest?.hasCourt == true) "Stop and make the reel" else "Stop and tap the court",
+                    { model.current?.manifest?.let { model.finish(it) } })
             }
         }
     }
