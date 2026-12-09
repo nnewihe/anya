@@ -104,6 +104,12 @@ public final class FarPass {
     /// The even-aligned source crop that contains the band (for
     /// `bgraBT601(fromVideoRangeYUV:region:)`), and where the band sits in it.
     public var alignedCrop: (region: (x: Int, y: Int, width: Int, height: Int), offset: (x: Int, y: Int)) {
+        Self.alignedCrop(of: band)
+    }
+
+    /// `alignedCrop` for `band`, without a model (the recorder cuts it live).
+    public static func alignedCrop(of band: FarBand)
+        -> (region: (x: Int, y: Int, width: Int, height: Int), offset: (x: Int, y: Int)) {
         let x = band.x1 & ~1, y = band.y1 & ~1
         let width = (band.x1 + band.encodedWidth - x + 1) & ~1, height = (band.y1 + band.encodedHeight - y + 1) & ~1
         return ((x, y, width, height), (band.x1 - x, band.y1 - y))

@@ -4,13 +4,17 @@
 // analysis while the match is open, keeps the manifest saved at every step,
 // and publishes what the screens show.
 //
-//   create()             a new match: no court yet
+//   create()             a new match: with the court (tapped on the live
+//                        preview, Settings "before recording") or without
 //   startRecording()     begin a part (the first, or after an interruption);
-//                        the near pose pass runs live (AnalysisScheduler)
+//                        the near pose pass runs live (AnalysisScheduler), and
+//                        with the court known, the far pass and camera too
 //   pauseRecording()     end the part (phone call, app backgrounded, kill)
-//   stop()               end the part; the match then needs its court
+//   stop()               end the part; the match then needs its court, or
+//                        (court known) goes straight on to finish()
 //   setCourt(...)        the four corners, tapped on a recorded frame
-//   finish()             the far pass + camera track (CourtFinisher), the reel
+//   finish()             whatever the far pass + camera track still need
+//                        (CourtFinisher), the reel
 //
 // The camera thread only touches the recorders; manifest changes funnel
 // through the main actor.
@@ -54,16 +58,36 @@ final class MatchController: ObservableObject {
 
     // ── a new match ───────────────────────────────────────────────────────
 
-    /// A new match. The court is tapped after Stop, on a recorded frame.
-    static func create(camera: CameraSession,
-                       sourceWidth: Int = CameraSession.width, sourceHeight: Int = CameraSession.height,
-                       sourceFPS: Double = CameraSession.fps) throws -> MatchController {
+    /// A new match, recorded at `sourceWidth` x `sourceHeight`. `court`: the
+    /// corners tapped on the live preview before recording, and that preview
+    /// frame (960x540 BGRA) -- the match is then analysed live. Without it the
+    /// court is tapped after Stop, on a recorded frame.
+    static func create(camera: CameraSession, sourceWidth: Int, sourceHeight: Int,
+                       sourceFPS: Double = CameraSession.fps,
+                       court: (corners: [CGPoint], frame: CVPixelBuffer)? = nil) throws -> MatchController {
         let manifest = MatchManifest(
             id: UUID().uuidString, createdAt: Date(), state: .paused,
             sourceWidth: sourceWidth, sourceHeight: sourceHeight, sourceFPS: sourceFPS,
             courtCorners: nil, band: nil)
         try MatchStore.create(manifest)
-        return MatchController(manifest: manifest, camera: camera)
+        let controller = MatchController(manifest: manifest, camera: camera)
+        if let court {
+            do {
+                try controller.applyCourt(corners: court.corners, frame: court.frame, sample: 0)
+                // The frame must anchor the camera track; better to know now than at Stop.
+                let calibration = try CalibrationFrame.load(matchID: manifest.id)
+                _ = try calibration.withGray {
+                    try CameraReference(calibrationFrame: $0, courtCorners: court.corners.map { (x: Double($0.x), y: Double($0.y)) })
+                }
+            } catch {
+                try? MatchStore.delete(manifest.id)
+                if case CameraError.noFeaturesInCalibrationFrame = error { throw SetupError.unusablePreview }
+                throw error
+            }
+            controller.manifest.liveCourt = true
+            controller.save()
+        }
+        return controller
     }
 
     /// The four corners (analysis px: near-left, near-right, far-right,
@@ -71,6 +95,19 @@ final class MatchController: ObservableObject {
     /// pose sample `sample`, decoded from the near proxy. It becomes the
     /// camera track's reference, so it must be a frame of this recording.
     func setCourt(corners: [CGPoint], frame: CVPixelBuffer, sample: Int) throws {
+        try applyCourt(corners: corners, frame: frame, sample: sample)
+        // Re-tapped after Stop: whatever ran live is redone from the master.
+        manifest.liveCourt = false
+        scheduler = nil
+        schedulerOpening = nil
+        manifest.state = .finishing
+        manifest.lastError = nil
+        save()
+    }
+
+    /// The court from four corners on `frame`: the far band, the calibration
+    /// frame, and a fresh finish.log.
+    private func applyCourt(corners: [CGPoint], frame: CVPixelBuffer, sample: Int) throws {
         let points = corners.map { (x: Double($0.x), y: Double($0.y)) }
         let band = FarBand(imageToCourt: Homography(courtCorners: points),
                            sourceWidth: manifest.sourceWidth, sourceHeight: manifest.sourceHeight)
@@ -80,18 +117,19 @@ final class MatchController: ObservableObject {
         manifest.courtCorners = points.map { .init(x: $0.x, y: $0.y) }
         manifest.band = .init(x1: band.x1, y1: band.y1, x2: band.x2, y2: band.y2)
         manifest.calibrationSample = sample
-        manifest.state = .finishing
-        manifest.lastError = nil
-        save()
     }
 
+    /// What the master is recorded at.
+    var resolution: CaptureResolution { .of(width: manifest.sourceWidth) }
+
     enum SetupError: LocalizedError {
-        case farBaselineOffScreen, unusableFrame, lowStorage, recordingFailed(String)
+        case farBaselineOffScreen, unusableFrame, unusablePreview, lowStorage(Int), recordingFailed(String)
         var errorDescription: String? {
             switch self {
             case .farBaselineOffScreen: "Those corners put the far baseline outside the picture. Check the far corners and try again."
             case .unusableFrame: "That frame can't anchor the court (too dark or blurred). Pick another frame and tap the corners again."
-            case .lowStorage: "Less than 10 GB free. A match needs about 15 GB an hour."
+            case .unusablePreview: "The camera picture can't anchor the court (too dark or blurred). Check the view and tap the corners again."
+            case .lowStorage(let perHour): "Less than 10 GB free. A match needs about \(perHour) GB an hour."
             case .recordingFailed(let why): "Recording stopped: \(why). What was recorded before is safe."
             }
         }
@@ -102,7 +140,7 @@ final class MatchController: ObservableObject {
     func startRecording() async throws {
         guard !isRecording, !endingPart else { return }
         #if !targetEnvironment(simulator)
-        guard MatchStore.freeBytes() > 10_000_000_000 else { throw SetupError.lowStorage }
+        guard MatchStore.freeBytes() > 10_000_000_000 else { throw SetupError.lowStorage(resolution.gigabytesPerHour) }
         #endif
         _ = try await analysisScheduler()   // restores from the log before new segments arrive
         let stride = PerceiveRules.stride(sourceFPS: manifest.sourceFPS).stride
@@ -110,9 +148,15 @@ final class MatchController: ObservableObject {
         let firstFrame = Self.nextPartStart(after: manifest.parts, grid: cameraStep * stride / gcd(cameraStep, stride))
         let file = String(format: "part-%03d.mov", manifest.parts.count + 1)
         let master = try MasterRecorder(url: MatchStore.file(file, of: manifest.id), width: manifest.sourceWidth,
-                                        height: manifest.sourceHeight,
+                                        height: manifest.sourceHeight, bitRate: resolution.masterBitRate,
                                         withAudio: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
-        let proxies = ProxyRecorder(folder: MatchStore.folder(manifest.id), scaler: FrameScaler(),
+        // Court known up front: the far band is cut live too, for the live far pass.
+        var farRegion: FrameScaler.Region?
+        if manifest.liveCourt == true, let band = CourtFinisher.farBand(of: manifest) {
+            let crop = FarPass.alignedCrop(of: band).region
+            farRegion = .init(x: crop.x, y: crop.y, width: crop.width, height: crop.height)
+        }
+        let proxies = ProxyRecorder(folder: MatchStore.folder(manifest.id), scaler: FrameScaler(farRegion: farRegion),
                                     sourceFPS: manifest.sourceFPS, poseStride: stride, firstSourceFrame: firstFrame,
                                     firstSegmentIndex: (manifest.segments.map(\.index).max() ?? 0) + 1)
         proxies.onSegment = { [weak self] segment in await self?.segmentFinished(segment) }
@@ -196,7 +240,7 @@ final class MatchController: ObservableObject {
             finishingStep = "Analysing the last of the recording…"
             let scheduler = try await analysisScheduler()
             try await scheduler.finish(segments: manifest.segments, totalFrames: manifest.totalFrames)
-            finishingStep = "Finding the far player…"
+            finishingStep = manifest.liveCourt == true ? "Putting the points together…" : "Finding the far player…"
             let snapshot = manifest
             let finisher: CourtFinisher
             do {

@@ -16,11 +16,13 @@
 		4F254144801E0794B762C7A4 /* ProxyRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56AE5F75FD39ECF287EDCD6 /* ProxyRecorder.swift */; };
 		5286A820BA0D750BD88F83A2 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8F500919A3053E68556AB6 /* HomeView.swift */; };
 		583FBD1876F1ECF500ACE5F0 /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E77552294D4540A182C382 /* CameraPreview.swift */; };
+		5F21C7F11A0FB2C013ABB11C /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A409E927FCE6BCBBA25948CC /* AppSettings.swift */; };
 		61A8E74F4F0F1F3CEB7CC831 /* MatchStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1FABC764EF7BFAB27FF4B72 /* MatchStore.swift */; };
 		6573A958F24EC5E91F9D6670 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FD6BE45D7BEDC17B3FE75C8 /* SetupView.swift */; };
 		76AFC344BC01FCF79D2E85E3 /* CourtTapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134B879545098E19A4C5A0E5 /* CourtTapView.swift */; };
 		8035B674BC6D5299CDDC701E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A03008560C924CA7B38F042C /* Assets.xcassets */; };
 		80416AE2F1B182DDD028C3C3 /* Anya2Engine in Frameworks */ = {isa = PBXBuildFile; productRef = FEB7C6CD54AA582B5A2D0B32 /* Anya2Engine */; };
+		97DCC7B5DA9CE6DE1F3F22FD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FC8ED64BCD45F4BFEB71419 /* SettingsView.swift */; };
 		99609078DB8BF5EDFB1822EC /* CalibrationFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB12216385564D1316AFE2D1 /* CalibrationFrame.swift */; };
 		9D380A1688F4D86680C39BA3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 46B8C811E9BEFEFCBBDA85F0 /* GoogleSignIn */; };
 		9EF4F2494A628AB069B66588 /* MatchDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6A34AC2FAF3330F5128784 /* MatchDetailView.swift */; };
@@ -29,6 +31,7 @@
 		ACBF1FBFE06B2B040C91B7EC /* YouTubeUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EBAD796CBCA3626B10CA416 /* YouTubeUploader.swift */; };
 		AE8E18DD47AECE60D04B40EA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEADD1588C76482678C28C7A /* Theme.swift */; };
 		B1D618BAB6E1B9827C656A4E /* MasterRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A47F3F1A782C2D1DBEE5BD /* MasterRecorder.swift */; };
+		B9CEC581BCD840184F9B4313 /* CalibrateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9176C026AB92BC938CBD2E62 /* CalibrateView.swift */; };
 		BF47B72131D133381AF9C405 /* MatchManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DB2B5251C6026ECF2832646 /* MatchManifest.swift */; };
 		C2EFFFF1E3C83B2EC5F3E49C /* MatchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09BD757128CDEBFD41F4E855 /* MatchController.swift */; };
 		C8F13C0A8D752651444E9BDA /* FileReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21CA2E6846830BF1BFB7D36 /* FileReplay.swift */; };
@@ -57,11 +60,14 @@
 		6FD6BE45D7BEDC17B3FE75C8 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
 		791471E97A7CAB9788E5F42E /* PhotosSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosSaver.swift; sourceTree = "<group>"; };
 		80FB1662876F38F1C5AC410A /* RecordedFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedFrames.swift; sourceTree = "<group>"; };
+		8FC8ED64BCD45F4BFEB71419 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		9176C026AB92BC938CBD2E62 /* CalibrateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibrateView.swift; sourceTree = "<group>"; };
 		9324D25332D16E7994081A9A /* PoseModel.mlpackage */ = {isa = PBXFileReference; path = PoseModel.mlpackage; sourceTree = "<group>"; };
 		A03008560C924CA7B38F042C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1DD78041645BB10B534FD12 /* AnalysisScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisScheduler.swift; sourceTree = "<group>"; };
 		A21CA2E6846830BF1BFB7D36 /* FileReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileReplay.swift; sourceTree = "<group>"; };
 		A2A47F3F1A782C2D1DBEE5BD /* MasterRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterRecorder.swift; sourceTree = "<group>"; };
+		A409E927FCE6BCBBA25948CC /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		AEADD1588C76482678C28C7A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		B0E77552294D4540A182C382 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
 		B734F05EAD8E557E2E660E28 /* CameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSession.swift; sourceTree = "<group>"; };
@@ -92,6 +98,7 @@
 			isa = PBXGroup;
 			children = (
 				4AD5F216CA6C96C013532FB7 /* AnyaTennisApp.swift */,
+				A409E927FCE6BCBBA25948CC /* AppSettings.swift */,
 				09BD757128CDEBFD41F4E855 /* MatchController.swift */,
 			);
 			path = App;
@@ -109,6 +116,7 @@
 		096440692E81DD8AE1634A13 /* Screens */ = {
 			isa = PBXGroup;
 			children = (
+				9176C026AB92BC938CBD2E62 /* CalibrateView.swift */,
 				B0E77552294D4540A182C382 /* CameraPreview.swift */,
 				134B879545098E19A4C5A0E5 /* CourtTapView.swift */,
 				D157928254279C3D463D68C6 /* FinishView.swift */,
@@ -116,6 +124,7 @@
 				6D6A34AC2FAF3330F5128784 /* MatchDetailView.swift */,
 				62DA2E3C788CE8B56189F421 /* MatchListView.swift */,
 				69624E5C1D3AB1F9FA50B97B /* RecordView.swift */,
+				8FC8ED64BCD45F4BFEB71419 /* SettingsView.swift */,
 				6FD6BE45D7BEDC17B3FE75C8 /* SetupView.swift */,
 				AEADD1588C76482678C28C7A /* Theme.swift */,
 			);
@@ -287,6 +296,8 @@
 			files = (
 				AA94398728B561A823CA6A73 /* AnalysisScheduler.swift in Sources */,
 				DA0C9971906ED704372B10E0 /* AnyaTennisApp.swift in Sources */,
+				5F21C7F11A0FB2C013ABB11C /* AppSettings.swift in Sources */,
+				B9CEC581BCD840184F9B4313 /* CalibrateView.swift in Sources */,
 				99609078DB8BF5EDFB1822EC /* CalibrationFrame.swift in Sources */,
 				583FBD1876F1ECF500ACE5F0 /* CameraPreview.swift in Sources */,
 				42C732D86FA87D82F1C89D33 /* CameraSession.swift in Sources */,
@@ -308,6 +319,7 @@
 				3C8C4932796133C8F9ED6937 /* RecordView.swift in Sources */,
 				1C3ABDBED68BF2FFE16B02B1 /* RecordedFrames.swift in Sources */,
 				024005EDDF50F6FF4F3072C0 /* ReelExporter.swift in Sources */,
+				97DCC7B5DA9CE6DE1F3F22FD /* SettingsView.swift in Sources */,
 				6573A958F24EC5E91F9D6670 /* SetupView.swift in Sources */,
 				AE8E18DD47AECE60D04B40EA /* Theme.swift in Sources */,
 				ACBF1FBFE06B2B040C91B7EC /* YouTubeUploader.swift in Sources */,
