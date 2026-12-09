@@ -73,9 +73,9 @@ How it fits together: the app signs in with Firebase Auth (project `anya-tennis-
 
 ### 3. Real-time developer notifications (RTDN)
 
-1. In Google Cloud (the project linked to the Play Console, normally the Firebase project): Pub/Sub → **Create topic** `play-rtdn`.
+1. In Google Cloud (the project linked to the Play Console, normally the Firebase project): Pub/Sub → **Create topic** `play-billing`.
 2. On the topic, Permissions → Add principal **`google-play-developer-notifications@system.gserviceaccount.com`** with role **Pub/Sub Publisher**.
-3. Play Console → Monetize with Play → **Monetization setup → Real-time developer notifications**: topic `projects/anya-tennis-61658/topics/play-rtdn`, notification content **Subscriptions, voided purchases, and all one-time products**. Save, then **Send test notification** and check `playNotifications` logged it (`firebase functions:log --only playNotifications`).
+3. Play Console → Monetize with Play → **Monetization setup → Real-time developer notifications**: topic `projects/anya-tennis-61658/topics/play-billing`, notification content **Subscriptions, voided purchases, and all one-time products**. Save, then **Send test notification** and check `playNotifications` logged it (`firebase functions:log --only playNotifications`).
 
 ### 4. Service account for the server
 
