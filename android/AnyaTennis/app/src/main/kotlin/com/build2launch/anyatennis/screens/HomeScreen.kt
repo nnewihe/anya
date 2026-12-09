@@ -15,12 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -53,7 +53,7 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
     val waitingForCourt = model.matches.count { it.state == MatchManifest.State.needsCourt }
     val waitingForAccount = model.matches.count { it.state == MatchManifest.State.failed && it.waiting != null }
 
-    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val height = maxHeight
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)
@@ -83,7 +83,7 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         PrimaryButton("Start a match", { requestPermissions { model.newMatch() } },
-                            icon = Icons.Filled.FiberManualRecord, large = true)
+                            icon = Icons.Outlined.RadioButtonChecked, large = true)
                         SecondaryButton("My matches", { model.showMatches() })
                     }
                     PremiumStatusLine(model)

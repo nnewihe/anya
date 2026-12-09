@@ -98,8 +98,11 @@ data class MatchManifest(
 
     val displayTitle: String
         get() = info.title.ifEmpty {
-            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-                .withZone(ZoneId.systemDefault()).format(Instant.parse(createdAt))
+            // "Dec 2, 2026 at 1:55 PM", as iOS's Date.formatted(date: .abbreviated, time: .shortened).
+            Instant.parse(createdAt).atZone(ZoneId.systemDefault()).let {
+                DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(it) + " at " +
+                    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(it)
+            }
         }
 
     class Invalid(field: String) : Exception("manifest field $field is not one the app writes")

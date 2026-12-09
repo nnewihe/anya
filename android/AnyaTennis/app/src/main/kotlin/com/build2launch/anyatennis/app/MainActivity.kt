@@ -1,6 +1,6 @@
 // MainActivity.kt -- the one activity: landscape only (the back sensor's own
 // orientation, so camera frames need no rotation and preview taps map straight
-// to analysis pixels), screen kept on while recording, dark theme.
+// to analysis pixels), screen kept on while recording, dark theme, no system bars.
 package com.build2launch.anyatennis.app
 
 import android.Manifest
@@ -13,6 +13,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.build2launch.anya2.engine.Point2
 import com.build2launch.anyatennis.BuildConfig
 import com.build2launch.anyatennis.screens.AppTheme
@@ -30,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemBars()
         setContent {
             AppTheme {
                 LaunchedEffect(Unit) {
@@ -42,6 +46,20 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState == null) handleReplay(intent)
+    }
+
+    /** No status or navigation bar, as the iOS app in landscape: a swipe from the edge shows them for a moment. */
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
     }
 
     /** Ask for the camera (needed), microphone and notifications (optional), then run `then`. */

@@ -13,12 +13,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowBackIosNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
@@ -117,11 +117,11 @@ fun MatchDetailScreen(model: AppModel, matchID: String) {
     var savedInfo by remember(matchID) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    Row(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.showMatches() }
+                CircleIconButton(Icons.Filled.ArrowBackIosNew, "Back") { model.showMatches() }
                 Column {
                     Text(manifest?.displayTitle ?: "Match", style = Theme.display(24, FontWeight.Black), maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
@@ -221,7 +221,7 @@ fun MatchDetailScreen(model: AppModel, matchID: String) {
                 }
                 manifest?.lastError?.let { Text(it, fontSize = 13.sp, color = Theme.warning) }
             }
-            ActionRow("Delete match", Icons.Filled.Delete, tint = Theme.record, onClick = { confirmDelete = true })
+            ActionRow("Delete match", Icons.Outlined.Delete, tint = Theme.record, onClick = { confirmDelete = true })
         }
     }
     if (confirmDelete) {

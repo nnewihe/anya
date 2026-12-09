@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,7 +85,7 @@ fun SetupScreen(model: AppModel) {
                 PrimaryButton(
                     "Start recording",
                     onClick = { working = true; model.startMatch().invokeOnCompletion { working = false } },
-                    icon = Icons.Filled.FiberManualRecord, tint = Theme.record, large = true, enabled = !working,
+                    icon = Icons.Outlined.RadioButtonChecked, tint = Theme.record, large = true, enabled = !working,
                     modifier = Modifier.align(Alignment.CenterHorizontally).shadow(12.dp, CircleShape),
                 )
             }

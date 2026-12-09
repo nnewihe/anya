@@ -27,8 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.ArrowBackIosNew
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,7 +107,7 @@ fun CalibrateScreen(model: AppModel) {
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
             Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-                CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.backToSetup() }
+                CircleIconButton(Icons.Filled.ArrowBackIosNew, "Back") { model.backToSetup() }
                 Spacer(Modifier.weight(1f))
                 Column(
                     Modifier.glass(RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
@@ -136,7 +136,7 @@ fun CalibrateScreen(model: AppModel) {
                     working = true
                     model.startMatch(corners.map { Point2(it.x.toDouble(), it.y.toDouble()) }).invokeOnCompletion { working = false }
                 },
-                icon = Icons.Filled.FiberManualRecord, tint = Theme.record, large = true,
+                icon = Icons.Outlined.RadioButtonChecked, tint = Theme.record, large = true,
                 enabled = corners.size == 4 && !working,
                 modifier = Modifier.align(Alignment.CenterHorizontally).shadow(12.dp, CircleShape),
             )

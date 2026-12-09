@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -27,9 +26,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.ArrowBackIosNew
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VideoCall
@@ -144,17 +143,17 @@ fun MatchListScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
 
     LazyVerticalGrid(
         GridCells.Adaptive(250.dp),
-        Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.showHome() }
+                CircleIconButton(Icons.Filled.ArrowBackIosNew, "Back") { model.showHome() }
                 Text("My matches", style = Theme.display(30, FontWeight.Black))
                 Spacer(Modifier.weight(1f))
-                PrimaryButton("New match", { requestPermissions { model.newMatch() } }, icon = Icons.Filled.FiberManualRecord)
+                PrimaryButton("New match", { requestPermissions { model.newMatch() } }, icon = Icons.Outlined.RadioButtonChecked)
             }
         }
         if (unfinished.isNotEmpty()) {
@@ -256,7 +255,7 @@ private fun InterruptedCard(match: MatchManifest, model: AppModel, requestPermis
                 }
                 if (match.parts.isNotEmpty()) SecondaryButton("Finish", { model.finish(match) })
             }
-            SecondaryButton(null, onDelete, icon = Icons.Filled.Delete, tint = Theme.record)
+            SecondaryButton(null, onDelete, icon = Icons.Outlined.Delete, tint = Theme.record)
         }
     }
 }

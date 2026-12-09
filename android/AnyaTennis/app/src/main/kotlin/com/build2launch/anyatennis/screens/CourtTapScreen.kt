@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowBackIosNew
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
@@ -158,7 +158,7 @@ fun CourtTapScreen(model: AppModel) {
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
             Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-                CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { model.showMatches() }
+                CircleIconButton(Icons.Filled.ArrowBackIosNew, "Back") { model.showMatches() }
                 Spacer(Modifier.weight(1f))
                 CircleIconButton(Icons.Filled.Refresh, "Start over", onClick = { corners.clear() }, enabled = corners.isNotEmpty())
             }

@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.SportsTennis
@@ -161,7 +161,7 @@ fun PausedScreen(model: AppModel) {
                 textAlign = TextAlign.Center, color = Theme.secondary, modifier = Modifier.widthIn(max = 500.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrimaryButton("Resume recording", { model.current?.manifest?.let { model.resume(it) } },
-                    icon = Icons.Filled.FiberManualRecord, tint = Theme.record, large = true)
+                    icon = Icons.Outlined.RadioButtonChecked, tint = Theme.record, large = true)
                 SecondaryButton(if (model.current?.manifest?.hasCourt == true) "Stop and make the reel" else "Stop and tap the court",
                     { model.current?.manifest?.let { model.finish(it) } })
             }
