@@ -36,8 +36,8 @@ android {
         applicationId = "com.build2launch.anyatennis"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.2.2"
+        versionCode = 10
+        versionName = "0.2.3"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }
@@ -157,9 +157,17 @@ dependencies {
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
-// A store build without Firebase would ship with Premium switched off: refuse it.
+// A store build without Firebase would ship with Premium switched off, and one
+// without the pose model (git-ignored, so a fresh checkout or worktree has none)
+// fails as soon as a match starts (0.2.2 (9) shipped that way): refuse both.
+val poseModelPresent = file("src/main/assets/pose.tflite").exists()
 tasks.configureEach {
-    if (!firebaseConfigured && (name == "assembleRelease" || name == "bundleRelease")) {
-        doFirst { throw GradleException("app/google-services.json is missing: download it from the Firebase console (see PLAY_STORE.md, Premium setup).") }
+    if (name == "assembleRelease" || name == "bundleRelease") {
+        if (!firebaseConfigured) {
+            doFirst { throw GradleException("app/google-services.json is missing: download it from the Firebase console (see PLAY_STORE.md, Premium setup).") }
+        }
+        if (!poseModelPresent) {
+            doFirst { throw GradleException("app/src/main/assets/pose.tflite is missing: make it with ios/AnyaTennis/tools/export_pose_tflite.py, or copy it from another checkout (see README.md).") }
+        }
     }
 }
