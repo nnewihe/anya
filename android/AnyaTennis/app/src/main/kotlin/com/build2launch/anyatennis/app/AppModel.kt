@@ -149,7 +149,7 @@ class AppModel(private val context: Context) {
         if (camera.isOpen && pipeline != null) return
         val chosen = choice ?: camera.choose(resolution).also { choice = it }
         val made = pipeline ?: withContext(Dispatchers.IO) {
-            FramePipeline(resolution.width, resolution.height, chosen.sensorFlipped)
+            FramePipeline(resolution.width, resolution.height, chosen.sensorFlipped, camera = true)
         }
         pipeline = made
         camera.open(chosen, made.inputSurface)
