@@ -36,8 +36,8 @@ android {
         applicationId = "com.build2launch.anyatennis"
         minSdk = 29
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.2.4"
+        versionCode = 12
+        versionName = "0.2.5"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared") }

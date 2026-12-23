@@ -35,8 +35,8 @@ class MasterRecorder(
     val width: Int,
     val height: Int,
     val fps: Double,
-    /** The encoder and bit rate (MasterCodec.choose). */
-    private val codec: MasterCodec.Choice,
+    /** The encoders to try, best first (MasterCodec.candidates). */
+    candidates: List<MasterCodec.Choice>,
     withAudio: Boolean,
     /** Camera timestamps are on CLOCK_BOOTTIME (SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME), else CLOCK_MONOTONIC. */
     private val cameraClockIsBoottime: Boolean,
@@ -47,7 +47,9 @@ class MasterRecorder(
     private val thread = HandlerThread("anya.master").apply { start() }
     private val handler = Handler(thread.looper)
 
-    private val video: MediaCodec = MediaCodec.createByCodecName(codec.name)
+    private val video: MediaCodec
+    /** The encoder that took the master. */
+    val codec: MasterCodec.Choice
     val inputSurface: Surface
     private var eglSurface: EGLSurface? = null
     private val audio: AudioPipe? = if (withAudio) runCatching { AudioPipe() }.getOrElse {
@@ -69,22 +71,56 @@ class MasterRecorder(
         private set
 
     init {
-        val format = MediaFormat.createVideoFormat(codec.mime, width, height).apply {
+        // Try each encoder until one configures and starts: what they claim is not
+        // what they do (MasterCodec). The last resort asks by type, as before.
+        val failures = ArrayList<String>()
+        var opened: Triple<MediaCodec, MasterCodec.Choice, Surface>? = null
+        val tries = candidates.ifEmpty { listOf(MasterCodec.Choice("", MediaFormat.MIMETYPE_VIDEO_AVC, 15_000_000)) }
+        for (choice in tries) {
+            val codec = try {
+                if (choice.name.isEmpty()) MediaCodec.createEncoderByType(choice.mime) else MediaCodec.createByCodecName(choice.name)
+            } catch (failure: Exception) {
+                failures += "${choice.name.ifEmpty { choice.mime }}: ${reason(failure)}"
+                continue
+            }
+            try {
+                codec.setCallback(EncoderCallback(isVideo = true), handler)
+                codec.configure(format(choice), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val surface = codec.createInputSurface()
+                codec.start()
+                opened = Triple(codec, choice, surface)
+                break
+            } catch (failure: Exception) {
+                Log.w(TAG, "master: ${choice.name} refused ${width}x$height", failure)
+                failures += "${choice.name}: ${reason(failure)}"
+                runCatching { codec.release() }
+            }
+        }
+        if (opened == null) {
+            runCatching { audio?.release() }
+            runCatching { output.close() }
+            thread.quitSafely()
+            throw IllegalStateException("No video encoder on this phone would record ${width}x$height (tried ${failures.joinToString("; ")})")
+        }
+        video = opened.first
+        codec = opened.second
+        inputSurface = opened.third
+        Log.i(TAG, "master: ${codec.name} ${codec.mime} ${codec.bitRate / 1_000_000} Mbps ${width}x$height")
+        audio?.start()
+    }
+
+    private fun reason(failure: Exception) = failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName
+
+    private fun format(choice: MasterCodec.Choice): MediaFormat =
+        MediaFormat.createVideoFormat(choice.mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            if (codec.avcHighProfile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
-            setInteger(MediaFormat.KEY_BIT_RATE, codec.bitRate)              // 4K: ~11 GB an hour; ~15 with the proxies
+            if (choice.avcHighProfile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
+            setInteger(MediaFormat.KEY_BIT_RATE, choice.bitRate)             // 4K: ~11 GB an hour; ~15 with the proxies
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps.toInt())
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)              // key frame every second: tight passthrough cuts
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         }
-        Log.i(TAG, "master: ${codec.name} ${codec.mime} ${codec.bitRate / 1_000_000} Mbps ${width}x$height")
-        video.setCallback(EncoderCallback(isVideo = true), handler)
-        video.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        inputSurface = video.createInputSurface()
-        video.start()
-        audio?.start()
-    }
 
     /** False once an encoder or the muxer has failed (disk full, encoder error). */
     val isHealthy: Boolean get() = error == null

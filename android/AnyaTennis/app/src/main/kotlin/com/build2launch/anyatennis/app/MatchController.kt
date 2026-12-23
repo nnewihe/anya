@@ -117,11 +117,10 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
             val far = FarBand(b.x1, b.y1, b.x2, b.y2, 1.0, 1.0)
             ProxyRecorder.BandRect(far.x1, far.y1, far.encodedWidth, far.encodedHeight)
         } else null
-        val codec = MasterCodec.choose(m.sourceWidth, m.sourceHeight, m.sourceFPS.roundToInt(), resolution.masterBitRate)
-            ?: throw SetupError("This phone has no video encoder that records ${resolution.label}.")
+        val encoders = MasterCodec.candidates(m.sourceWidth, m.sourceHeight, m.sourceFPS.roundToInt(), resolution.masterBitRate)
         val part = withContext(Dispatchers.IO) {
             val master = MasterRecorder(MatchStore.file(file, m.id), m.sourceWidth, m.sourceHeight, m.sourceFPS,
-                codec, withAudio, cameraClockIsBoottime)
+                encoders, withAudio, cameraClockIsBoottime)
             val proxies = ProxyRecorder(MatchStore.folder(m.id), band,
                 m.sourceFPS, stride, firstFrame, (m.segments.maxOfOrNull { it.index } ?: 0) + 1,
             ) { segment -> main.launch { segmentFinished(segment) } }
