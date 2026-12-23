@@ -3,10 +3,14 @@
 // Record a tennis match; get the highlight reel seconds after Stop.
 //
 // Screens, in the order a match goes through them:
-//   HomeView          what Anya Tennis is, how it works; New match / My matches
+//   HomeView          what Anya Tennis is, how it works; New match / My matches;
+//                     the gear opens SettingsView
+//   SettingsView      court before or after recording; 4K or 1080p
 //   MatchListView     past matches, "New match", interrupted matches
-//   CalibrateView     camera preview; tap the four singles corners
+//   SetupView         camera preview; frame the court (court after Stop)
+//   CalibrateView     camera preview; tap the four singles corners (court before)
 //   RecordView        recording, with live analysis status; Stop
+//   CourtTapView      after Stop (court after): tap the corners on a recorded frame
 //   (PausedView)      after a phone call / backgrounding: resume or finish
 //   FinishView        analysis catches up and the reel is cut; match info
 //                     is typed here meanwhile
@@ -59,6 +63,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 final class AppModel: ObservableObject {
     enum Screen: Equatable {
         case home
+        case settings
         case list
         case setup            // aim the camera, then Start recording
         case record
@@ -79,6 +84,7 @@ final class AppModel: ObservableObject {
     @Published var error: String?
     private var currentChanges: AnyCancellable?
     let camera = CameraSession()
+    let settings = AppSettings()
 
     func launch() async {
         YouTubeUploader.shared.reconnect()
@@ -119,7 +125,7 @@ final class AppModel: ObservableObject {
             return
         }
         do {
-            try camera.configure()
+            try configureCamera()
             camera.start()
             screen = .setup
         } catch {
@@ -127,10 +133,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Start recording a new match (from the setup screen).
-    func startMatch() async {
+    /// The camera at the resolution Settings asks for, or the other one if
+    /// this phone can't record it.
+    private func configureCamera() throws {
+        let supported = CameraSession.supported()
+        let wanted = settings.resolution
+        try camera.configure(resolution: supported.contains(wanted) || supported.isEmpty ? wanted : supported[0])
+    }
+
+    /// Start recording a new match (from the setup or calibrate screen).
+    /// `court`: the corners tapped on the live preview, and that frame.
+    func startMatch(court: (corners: [CGPoint], frame: CVPixelBuffer)? = nil) async {
         do {
-            let controller = try MatchController.create(camera: camera)
+            let controller = try MatchController.create(camera: camera, sourceWidth: camera.resolution.width,
+                                                        sourceHeight: camera.resolution.height, court: court)
             current = controller
             await record()
             // Nothing recorded (e.g. low storage): don't leave an empty match behind.
@@ -161,7 +177,8 @@ final class AppModel: ObservableObject {
         if current?.manifest.id != manifest.id { current = MatchController(manifest: manifest, camera: camera) }
         guard await CameraSession.requestPermissions() else { return }
         do {
-            try camera.configure()
+            // The match's own resolution, whatever Settings says now.
+            try camera.configure(resolution: CaptureResolution.of(width: manifest.sourceWidth))
             camera.start()
             await record()
         } catch {
@@ -221,6 +238,9 @@ final class AppModel: ObservableObject {
     /// The home page: what the app is, and the way in.
     func showHome() { leave(to: .home) }
 
+    /// Settings: court before or after recording, and the resolution.
+    func showSettings() { leave(to: .settings) }
+
     /// The match list.
     func showMatches() { leave(to: .list) }
 
@@ -237,11 +257,20 @@ final class AppModel: ObservableObject {
 
     #if DEBUG
     /// A whole match from a file, through the real recording path (FileReplay).
+    /// The court as Settings says: before recording (on the file's frame at
+    /// 10 s, as the live preview would give it) or after Stop.
     private func runReplay(_ replay: ReplayRequest) async {
         do {
             let format = try await FileReplay.format(of: replay.url)
+            var court: (corners: [CGPoint], frame: CVPixelBuffer)?
+            if settings.courtTiming == .before {
+                guard let near = FrameScaler().near(try await FileReplay.calibrationFrame(of: replay.url)) else {
+                    print("[replay] could not scale the calibration frame"); return
+                }
+                court = (replay.corners, near)
+            }
             let controller = try MatchController.create(camera: camera, sourceWidth: format.width,
-                                                        sourceHeight: format.height, sourceFPS: format.fps)
+                                                        sourceHeight: format.height, sourceFPS: format.fps, court: court)
             current = controller
             try await controller.startRecording()
             screen = .record
@@ -250,6 +279,15 @@ final class AppModel: ObservableObject {
             print("[replay] file done; stopping")
             await controller.stop()
             camera.stop()
+            if controller.manifest.hasCourt {
+                print("[replay] court known before recording; finishing")
+                let began = Date()
+                await continueFinishing(controller)
+                print("[replay] finished \(String(format: "%.1f", Date().timeIntervalSince(began))) s after Stop")
+                print("[replay] state \(controller.manifest.state.rawValue); reel \(String(describing: controller.manifest.reel)); "
+                      + "error \(controller.manifest.lastError ?? "none")")
+                return
+            }
             // The court, as a user would tap it after Stop: the replay's corners
             // on the recorded frame nearest 10 s (camera.reference_index picks frame 300).
             let wanted = Int((10 * format.fps).rounded())

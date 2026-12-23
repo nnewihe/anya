@@ -1,7 +1,8 @@
 // CameraSession.swift
 //
-// The back wide camera at 4K 30 fps, plus the microphone, handing every
-// frame and audio buffer to `onVideo` / `onAudio` on one serial queue.
+// The back wide camera at 30 fps -- 4K or 1080p, as Settings says -- plus the
+// microphone, handing every frame and audio buffer to `onVideo` / `onAudio`
+// on one serial queue.
 //
 // Set up for measurement, not for pretty video:
 //   - stabilisation OFF: it crops and shifts the picture frame to frame,
@@ -16,7 +17,10 @@ import UIKit
 
 final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
                            AVCaptureAudioDataOutputSampleBufferDelegate {
-    static let width = 3840, height = 2160, fps = 30.0
+    static let fps = 30.0
+
+    /// What the session records; set by `configure(resolution:)`.
+    private(set) var resolution: CaptureResolution = .uhd4k
 
     let session = AVCaptureSession()
     let queue = DispatchQueue(label: "anya.capture", qos: .userInitiated)
@@ -28,12 +32,12 @@ final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var configured = false
 
     enum SetupError: LocalizedError {
-        case cameraPermission, noCamera, no4K
+        case cameraPermission, noCamera, unsupported(CaptureResolution)
         var errorDescription: String? {
             switch self {
             case .cameraPermission: "Anya needs the camera to record the match. Allow it in Settings."
             case .noCamera: "No back camera found."
-            case .no4K: "This iPhone cannot record 4K at 30 fps."
+            case .unsupported(let resolution): "This iPhone cannot record \(resolution.label) at 30 fps. Pick another quality in Settings."
             }
         }
     }
@@ -52,25 +56,49 @@ final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return video
     }
 
-    func configure() throws {
-        guard !configured else { return }
+    /// The resolutions this phone's back wide camera can record at 30 fps.
+    static func supported() -> [CaptureResolution] {
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { return [] }
+        return CaptureResolution.allCases.filter { resolution in
+            camera.formats.contains { format in
+                let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                return Int(size.width) == resolution.width && Int(size.height) == resolution.height
+                    && format.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= fps }
+            }
+        }
+    }
+
+    /// Set the session up to record at `resolution`. Once configured, a
+    /// different resolution only swaps the preset.
+    func configure(resolution: CaptureResolution) throws {
+        guard !configured else {
+            guard resolution != self.resolution else { return }
+            guard session.canSetSessionPreset(resolution.preset) else { throw SetupError.unsupported(resolution) }
+            session.beginConfiguration()
+            session.sessionPreset = resolution.preset
+            session.commitConfiguration()
+            // A preset change resets the frame rate to the format's default.
+            if let camera = (session.inputs.first { ($0 as? AVCaptureDeviceInput)?.device.hasMediaType(.video) == true }
+                             as? AVCaptureDeviceInput)?.device {
+                try Self.lockFrameRate(camera)
+            }
+            self.resolution = resolution
+            return
+        }
         guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { throw SetupError.cameraPermission }
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
             throw SetupError.noCamera
         }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        guard session.canSetSessionPreset(.hd4K3840x2160) else { throw SetupError.no4K }
-        session.sessionPreset = .hd4K3840x2160
+        guard session.canSetSessionPreset(resolution.preset) else { throw SetupError.unsupported(resolution) }
+        session.sessionPreset = resolution.preset
+        self.resolution = resolution
         let input = try AVCaptureDeviceInput(device: camera)
         guard session.canAddInput(input) else { throw SetupError.noCamera }
         session.addInput(input)
 
-        try camera.lockForConfiguration()
-        camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: CMTimeScale(Self.fps))
-        camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: CMTimeScale(Self.fps))
-        camera.videoZoomFactor = 1
-        camera.unlockForConfiguration()
+        try Self.lockFrameRate(camera)
 
         videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String:
                                         kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
@@ -92,6 +120,15 @@ final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             session.addOutput(audioOutput)
         }
         configured = true
+    }
+
+    /// 30 fps exactly, zoom 1x.
+    private static func lockFrameRate(_ camera: AVCaptureDevice) throws {
+        try camera.lockForConfiguration()
+        camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
+        camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
+        camera.videoZoomFactor = 1
+        camera.unlockForConfiguration()
     }
 
     /// Set the frame handlers on the capture queue, so a frame in flight

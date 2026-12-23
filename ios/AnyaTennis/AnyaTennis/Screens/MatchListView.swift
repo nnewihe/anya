@@ -10,8 +10,10 @@ struct RootView: View {
         Group {
             switch model.screen {
             case .home: HomeView()
+            case .settings: SettingsView()
             case .list: MatchListView()
-            case .setup: SetupView()
+            case .setup:
+                if model.settings.courtTiming == .before { CalibrateView() } else { SetupView() }
             case .court: CourtTapView()
             case .record: RecordView()
             case .paused: PausedView()
