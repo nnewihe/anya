@@ -11,6 +11,13 @@
 // Frames are never rotated by the CPU: the activity is locked to landscape, the
 // back sensor's own orientation, and a sensor mounted the other way up is
 // turned 180 degrees in the shader.
+//
+// Camera2 tags every buffer with a rotation by SENSOR_ORIENTATION (for a phone
+// held in its natural portrait), and SurfaceTexture folds it into the transform
+// matrix. Applied as is, it turns the landscape frame a quarter turn and the
+// 16:9 draw squashes it, so a pan of the phone slid the picture sideways and
+// skewed. For the camera the rotation is dropped (`stripRotation`) and only the
+// crop and the GL row flip are kept; a decoder's matrix (replay) is used as is.
 package com.build2launch.anyatennis.capture
 
 import android.graphics.SurfaceTexture
@@ -64,7 +71,11 @@ interface FrameSink {
     fun detach(gl: GlCore)
 }
 
-class FramePipeline(val sourceWidth: Int, val sourceHeight: Int, flip: Boolean) : AutoCloseable {
+/**
+ * `camera`: the input is the camera (not a decoder), whose buffer rotation is
+ * ignored: the sensor's own landscape is the picture.
+ */
+class FramePipeline(val sourceWidth: Int, val sourceHeight: Int, flip: Boolean, private val camera: Boolean = false) : AutoCloseable {
     private val thread = HandlerThread("anya.capture", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
     private lateinit var gl: GlCore
@@ -128,6 +139,7 @@ class FramePipeline(val sourceWidth: Int, val sourceHeight: Int, flip: Boolean) 
     private fun drawFrame() {
         surfaceTexture.updateTexImage()
         surfaceTexture.getTransformMatrix(drawer.transform)
+        if (camera) stripRotation(drawer.transform)
         val timestamp = surfaceTexture.timestamp
         preview?.let { surface ->
             val (width, height) = previewSize
@@ -212,6 +224,27 @@ class FramePipeline(val sourceWidth: Int, val sourceHeight: Int, flip: Boolean) 
     }
 
     companion object {
+        /**
+         * Rewrite a SurfaceTexture transform (column-major 4x4) in place so it
+         * keeps the crop and the GL row flip but no rotation or mirror: the
+         * buffer comes out as the sensor wrote it, row 0 at the top. The
+         * sampled rectangle is the one the original matrix covers.
+         */
+        fun stripRotation(m: FloatArray) {
+            var sMin = Float.MAX_VALUE; var sMax = -Float.MAX_VALUE
+            var tMin = Float.MAX_VALUE; var tMax = -Float.MAX_VALUE
+            for (u in 0..1) for (v in 0..1) {
+                val s = m[0] * u + m[4] * v + m[12]
+                val t = m[1] * u + m[5] * v + m[13]
+                sMin = minOf(sMin, s); sMax = maxOf(sMax, s)
+                tMin = minOf(tMin, t); tMax = maxOf(tMax, t)
+            }
+            m.fill(0f)
+            m[0] = sMax - sMin; m[12] = sMin     // s = sMin + u * width
+            m[5] = tMin - tMax; m[13] = tMax     // t = tMax - v * height (row 0 at the top)
+            m[10] = 1f; m[15] = 1f
+        }
+
         /** [x, y-from-top, width, height] of a source-aspect picture fitted inside a view. */
         fun fitRect(viewWidth: Int, viewHeight: Int, sourceWidth: Int, sourceHeight: Int): IntArray {
             val scale = minOf(viewWidth.toDouble() / sourceWidth, viewHeight.toDouble() / sourceHeight)
