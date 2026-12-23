@@ -1,57 +1,64 @@
-// MasterCodec.kt -- which encoder records the master. HEVC when the phone has
-// an encoder that can do the size at 30 fps, else H.264 at 1.5x the bit rate
-// (about the same picture). Not every phone has an HEVC encoder at all:
-// createEncoderByType("video/hevc") failed with NAME_NOT_FOUND on one, so the
-// encoder is looked up by what it can do, never assumed.
+// MasterCodec.kt -- which encoders to try for the master, best first. HEVC where
+// the phone has it, else H.264 at 1.5x the bit rate (about the same picture).
 //
-// Order: hardware HEVC, hardware H.264, then software HEVC, software H.264. A
-// hardware H.264 encoder beats a software HEVC one, which can't keep up at 30 fps.
-// Encoders that claim the size AND the frame rate go first. Frame-rate claims
-// are often conservative (the emulator's encoders deny 1080p60 and record it),
-// so one that claims only the size is still tried after them. Null only when
-// no encoder takes the size at all.
+// What an encoder SAYS it can do only orders the list; MasterRecorder tries
+// them in turn and keeps the first that configures and starts. Two phones
+// showed why nothing may be refused on a claim alone:
+//   - one had no HEVC encoder at all (createEncoderByType: NAME_NOT_FOUND)
+//   - a cheap TCL's encoders claimed no 1080p (0.2.4 refused to record), as
+//     encoders that report a 16-row height alignment do: 1080 is not a
+//     multiple of 16, yet they record 1080p
+// Frame-rate claims are conservative too (the emulator's deny 1080p60 and record it).
+//
+// Order: claims the size and rate, then the size, then neither; within each,
+// hardware before software and HEVC before H.264.
 package com.build2launch.anyatennis.capture
 
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.util.Log
 
 object MasterCodec {
-    /** The encoder `name` (for MediaCodec.createByCodecName), its `mime`, the bit rate to ask for, and an H.264 `profile` if one is set. */
+    /** An encoder to try: `name` for MediaCodec.createByCodecName, its `mime`, the bit rate to ask for, and whether to ask for H.264 High. */
     data class Choice(val name: String, val mime: String, val bitRate: Int, val avcHighProfile: Boolean = false)
 
-    /** What one encoder offers, for `pick` (pure, so the JVM tests can check it). */
+    /** What one encoder says it offers, for `rank` (pure, so the JVM tests can check it). */
     data class Candidate(val name: String, val mime: String, val hardware: Boolean, val fits: Boolean,
                          val avcHigh: Boolean = false, val fitsSize: Boolean = fits)
 
+    private const val TAG = "AnyaMaster"
     private const val HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC
     private const val AVC = MediaFormat.MIMETYPE_VIDEO_AVC
 
-    /** The master encoder for `width` x `height` at `fps`, or null if this phone has none. */
-    fun choose(width: Int, height: Int, fps: Int, hevcBitRate: Int): Choice? = runCatching {
-        val candidates = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .filter { it.isEncoder && !it.isAlias }
-            .flatMap { info ->
-                info.supportedTypes.filter { it.equals(HEVC, true) || it.equals(AVC, true) }.map { type ->
+    /** The encoders to try for `width` x `height` at `fps`, best first (empty only if the phone lists none). */
+    fun candidates(width: Int, height: Int, fps: Int, hevcBitRate: Int): List<Choice> {
+        val infos = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList() }
+            .getOrElse { Log.w(TAG, "the codec list failed", it); emptyList() }
+        val offered = infos.filter { it.isEncoder && !it.isAlias }.flatMap { info ->
+            info.supportedTypes.filter { it.equals(HEVC, true) || it.equals(AVC, true) }.map { type ->
+                // One encoder's capabilities failing must not hide the others.
+                runCatching {
                     val caps = info.getCapabilitiesForType(type)
                     val video = caps.videoCapabilities
                     Candidate(info.name, type.lowercase(), info.isHardwareAccelerated,
                         fits = video != null && video.areSizeAndRateSupported(width, height, fps.toDouble()),
                         avcHigh = caps.profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileHigh },
                         fitsSize = video != null && video.isSizeSupported(width, height))
-                }
+                }.getOrElse { Candidate(info.name, type.lowercase(), runCatching { info.isHardwareAccelerated }.getOrDefault(false), fits = false) }
             }
-        pick(candidates, hevcBitRate)
-    }.getOrNull()
-
-    fun pick(candidates: List<Candidate>, hevcBitRate: Int): Choice? {
-        val order = listOf(true to HEVC, true to AVC, false to HEVC, false to AVC)
-        val passes = listOf<(Candidate) -> Boolean>({ it.fits }, { it.fitsSize })
-        for (pass in passes) for ((hardware, mime) in order) {
-            val found = candidates.firstOrNull { pass(it) && it.hardware == hardware && it.mime == mime } ?: continue
-            return if (mime == HEVC) Choice(found.name, HEVC, hevcBitRate)
-            else Choice(found.name, AVC, hevcBitRate / 2 * 3, avcHighProfile = found.avcHigh)
         }
-        return null
+        Log.i(TAG, "encoders for ${width}x$height@$fps: " + offered.joinToString { "${it.name}(${it.mime.removePrefix("video/")}${if (it.hardware) ",hw" else ""}${if (it.fits) ",fits" else if (it.fitsSize) ",size" else ""})" })
+        return rank(offered, hevcBitRate)
     }
+
+    fun rank(offered: List<Candidate>, hevcBitRate: Int): List<Choice> =
+        offered.sortedWith(compareBy<Candidate>(
+            { if (it.fits) 0 else if (it.fitsSize) 1 else 2 },
+            { if (it.hardware) 0 else 1 },
+            { if (it.mime == HEVC) 0 else 1 },
+        )).map {
+            if (it.mime == HEVC) Choice(it.name, HEVC, hevcBitRate)
+            else Choice(it.name, AVC, hevcBitRate / 2 * 3, avcHighProfile = it.avcHigh)
+        }
 }

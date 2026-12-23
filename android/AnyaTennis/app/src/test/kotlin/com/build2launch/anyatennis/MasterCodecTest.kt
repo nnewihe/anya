@@ -1,57 +1,43 @@
-// MasterCodec.pick: the master's encoder from what the phone offers.
+// MasterCodec.rank: the order the master's encoders are tried in. Nothing is
+// dropped for what it claims; MasterRecorder keeps the first that starts.
 package com.build2launch.anyatennis
 
 import com.build2launch.anyatennis.capture.MasterCodec
 import com.build2launch.anyatennis.capture.MasterCodec.Candidate
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class MasterCodecTest {
     private val hevc = "video/hevc"
     private val avc = "video/avc"
+    private fun names(offered: List<Candidate>) = MasterCodec.rank(offered, 10_000_000).map { it.name }
 
-    @Test fun `hardware HEVC when the phone has it`() {
-        val choice = MasterCodec.pick(listOf(
-            Candidate("c2.hw.avc", avc, hardware = true, fits = true, avcHigh = true),
-            Candidate("c2.hw.hevc", hevc, hardware = true, fits = true)), 25_000_000)
-        assertEquals(MasterCodec.Choice("c2.hw.hevc", hevc, 25_000_000), choice)
+    @Test fun `hardware HEVC first, then hardware H264, then software`() {
+        assertEquals(listOf("hw.hevc", "hw.avc", "sw.hevc", "sw.avc"), names(listOf(
+            Candidate("sw.avc", avc, hardware = false, fits = true),
+            Candidate("hw.avc", avc, hardware = true, fits = true),
+            Candidate("sw.hevc", hevc, hardware = false, fits = true),
+            Candidate("hw.hevc", hevc, hardware = true, fits = true))))
     }
 
-    @Test fun `no HEVC encoder at all falls back to H264 at one and a half times the rate`() {
-        val choice = MasterCodec.pick(listOf(Candidate("c2.hw.avc", avc, hardware = true, fits = true, avcHigh = true)), 25_000_000)
-        assertEquals(MasterCodec.Choice("c2.hw.avc", avc, 37_500_000, avcHighProfile = true), choice)
+    @Test fun `H264 gets one and a half times the rate and High where offered`() {
+        val ranked = MasterCodec.rank(listOf(
+            Candidate("hw.avc", avc, hardware = true, fits = true, avcHigh = true),
+            Candidate("hw.hevc", hevc, hardware = true, fits = true)), 25_000_000)
+        assertEquals(listOf(MasterCodec.Choice("hw.hevc", hevc, 25_000_000),
+            MasterCodec.Choice("hw.avc", avc, 37_500_000, avcHighProfile = true)), ranked)
     }
 
-    @Test fun `an HEVC encoder that cannot do the size is passed over`() {
-        val choice = MasterCodec.pick(listOf(
-            Candidate("c2.hw.hevc", hevc, hardware = true, fits = false),
-            Candidate("c2.hw.avc", avc, hardware = true, fits = true)), 10_000_000)
-        assertEquals("c2.hw.avc", choice?.name)
-        assertEquals(false, choice?.avcHighProfile)
+    @Test fun `claims order the list - size and rate, then size, then neither`() {
+        assertEquals(listOf("sw.avc", "hw.hevc", "hw.avc"), names(listOf(
+            Candidate("hw.avc", avc, hardware = true, fits = false, fitsSize = false),
+            Candidate("hw.hevc", hevc, hardware = true, fits = false, fitsSize = true),
+            Candidate("sw.avc", avc, hardware = false, fits = true))))
     }
 
-    @Test fun `hardware H264 beats software HEVC`() {
-        val choice = MasterCodec.pick(listOf(
-            Candidate("c2.android.hevc.encoder", hevc, hardware = false, fits = true),
-            Candidate("c2.hw.avc", avc, hardware = true, fits = true)), 10_000_000)
-        assertEquals("c2.hw.avc", choice?.name)
-    }
-
-    @Test fun `software only still records`() {
-        val choice = MasterCodec.pick(listOf(Candidate("c2.android.avc.encoder", avc, hardware = false, fits = true)), 10_000_000)
-        assertEquals("c2.android.avc.encoder", choice?.name)
-    }
-
-    @Test fun `an encoder that claims the size but not the rate is tried, after any that claim both`() {
-        val sizeOnlyHevc = Candidate("c2.hw.hevc", hevc, hardware = true, fits = false, fitsSize = true)
-        assertEquals("c2.hw.hevc", MasterCodec.pick(listOf(sizeOnlyHevc), 10_000_000)?.name)
-        val avcBoth = Candidate("c2.android.avc.encoder", avc, hardware = false, fits = true)
-        assertEquals("c2.android.avc.encoder", MasterCodec.pick(listOf(sizeOnlyHevc, avcBoth), 10_000_000)?.name)
-    }
-
-    @Test fun `nothing that fits gives null`() {
-        assertNull(MasterCodec.pick(listOf(Candidate("c2.hw.hevc", hevc, hardware = true, fits = false)), 25_000_000))
-        assertNull(MasterCodec.pick(emptyList(), 25_000_000))
+    @Test fun `an encoder that claims nothing is still tried (the TCL that denied 1080p)`() {
+        assertEquals(listOf("c2.mtk.avc.encoder", "c2.android.avc.encoder"), names(listOf(
+            Candidate("c2.android.avc.encoder", avc, hardware = false, fits = false),
+            Candidate("c2.mtk.avc.encoder", avc, hardware = true, fits = false))))
     }
 }
