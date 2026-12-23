@@ -60,11 +60,13 @@ class CameraSession(private val context: Context) {
             clockIsBoottime = source == CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
     }
 
-    /** The sizes the main back camera records at 30 fps (empty if there is none). */
+    /** The sizes the main back camera records at 30 fps and the phone can encode (empty if there is none). */
     fun supportedResolutions(): Set<CaptureResolution> = runCatching {
         val id = backCamera() ?: return emptySet()
         val characteristics = manager.getCameraCharacteristics(id)
-        CaptureResolution.entries.filter { records(characteristics, it) }.toSet()
+        CaptureResolution.entries.filter {
+            records(characteristics, it) && MasterCodec.choose(it.width, it.height, FPS, it.masterBitRate) != null
+        }.toSet()
     }.getOrDefault(emptySet())
 
     private fun backCamera(): String? = manager.cameraIdList.firstOrNull {
