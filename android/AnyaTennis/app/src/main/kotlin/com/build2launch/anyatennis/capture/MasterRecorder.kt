@@ -1,5 +1,6 @@
 // MasterRecorder.kt -- the full-quality recording of one part (MasterRecorder.swift's
-// twin): HEVC at the CaptureResolution's bit rate (25 Mbps at 4K, 10 at 1080p)
+// twin): HEVC at the CaptureResolution's bit rate (25 Mbps at 4K, 10 at 1080p),
+// or H.264 on a phone without a usable HEVC encoder (MasterCodec),
 // with a key frame every second, plus AAC mono 48 kHz at 96 kbps, in a
 // FRAGMENTED MP4 (Media3 FragmentedMp4Muxer, 2 s fragments): if the app is
 // killed, the file still plays up to the last fragment, so a crash costs seconds
@@ -34,8 +35,8 @@ class MasterRecorder(
     val width: Int,
     val height: Int,
     val fps: Double,
-    /** The video bit rate (CaptureResolution.masterBitRate). */
-    private val bitRate: Int,
+    /** The encoder and bit rate (MasterCodec.choose). */
+    private val codec: MasterCodec.Choice,
     withAudio: Boolean,
     /** Camera timestamps are on CLOCK_BOOTTIME (SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME), else CLOCK_MONOTONIC. */
     private val cameraClockIsBoottime: Boolean,
@@ -46,7 +47,7 @@ class MasterRecorder(
     private val thread = HandlerThread("anya.master").apply { start() }
     private val handler = Handler(thread.looper)
 
-    private val video: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+    private val video: MediaCodec = MediaCodec.createByCodecName(codec.name)
     val inputSurface: Surface
     private var eglSurface: EGLSurface? = null
     private val audio: AudioPipe? = if (withAudio) runCatching { AudioPipe() }.getOrElse {
@@ -68,14 +69,16 @@ class MasterRecorder(
         private set
 
     init {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
+        val format = MediaFormat.createVideoFormat(codec.mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)               // 4K: ~11 GB an hour; ~15 with the proxies
+            if (codec.avcHighProfile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
+            setInteger(MediaFormat.KEY_BIT_RATE, codec.bitRate)              // 4K: ~11 GB an hour; ~15 with the proxies
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps.toInt())
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)              // key frame every second: tight passthrough cuts
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         }
+        Log.i(TAG, "master: ${codec.name} ${codec.mime} ${codec.bitRate / 1_000_000} Mbps ${width}x$height")
         video.setCallback(EncoderCallback(isVideo = true), handler)
         video.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         inputSurface = video.createInputSurface()

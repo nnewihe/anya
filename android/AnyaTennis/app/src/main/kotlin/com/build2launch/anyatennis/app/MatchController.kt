@@ -41,6 +41,7 @@ import com.build2launch.anyatennis.analysis.AnalysisScheduler
 import com.build2launch.anyatennis.analysis.CourtFinisher
 import com.build2launch.anyatennis.capture.CaptureResolution
 import com.build2launch.anyatennis.capture.FramePipeline
+import com.build2launch.anyatennis.capture.MasterCodec
 import com.build2launch.anyatennis.capture.MasterRecorder
 import com.build2launch.anyatennis.capture.PartRecorder
 import com.build2launch.anyatennis.capture.ProxyRecorder
@@ -116,9 +117,11 @@ class MatchController(manifest: MatchManifest, private val context: Context) {
             val far = FarBand(b.x1, b.y1, b.x2, b.y2, 1.0, 1.0)
             ProxyRecorder.BandRect(far.x1, far.y1, far.encodedWidth, far.encodedHeight)
         } else null
+        val codec = MasterCodec.choose(m.sourceWidth, m.sourceHeight, m.sourceFPS.roundToInt(), resolution.masterBitRate)
+            ?: throw SetupError("This phone has no video encoder that records ${resolution.label}.")
         val part = withContext(Dispatchers.IO) {
             val master = MasterRecorder(MatchStore.file(file, m.id), m.sourceWidth, m.sourceHeight, m.sourceFPS,
-                resolution.masterBitRate, withAudio, cameraClockIsBoottime)
+                codec, withAudio, cameraClockIsBoottime)
             val proxies = ProxyRecorder(MatchStore.folder(m.id), band,
                 m.sourceFPS, stride, firstFrame, (m.segments.maxOfOrNull { it.index } ?: 0) + 1,
             ) { segment -> main.launch { segmentFinished(segment) } }
