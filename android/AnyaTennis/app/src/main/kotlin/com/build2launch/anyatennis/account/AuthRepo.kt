@@ -125,6 +125,15 @@ class AuthRepo(private val context: Context) {
         this.user = auth?.currentUser
     }
 
+    /** An unconfirmed email account: reload it, and if the link has since been tapped, refresh the token so the server sees it. */
+    suspend fun reloadIfUnverified() {
+        val current = user ?: return
+        if (!needsEmailVerification) return
+        runCatching { current.reload().await() }
+        user = auth?.currentUser
+        if (user?.isEmailVerified == true) runCatching { current.getIdToken(true).await() }
+    }
+
     /** A fresh ID token, so a new custom claim (after a purchase or a grant) is in it. */
     suspend fun idToken(forceRefresh: Boolean): String? = user?.getIdToken(forceRefresh)?.await()?.token
 
