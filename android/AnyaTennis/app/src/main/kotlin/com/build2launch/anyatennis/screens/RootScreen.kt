@@ -255,7 +255,7 @@ private fun InterruptedCard(match: MatchManifest, model: AppModel, requestPermis
                 }
                 if (match.parts.isNotEmpty()) SecondaryButton("Finish", { model.finish(match) })
             }
-            SecondaryButton(null, onDelete, icon = Icons.Outlined.Delete, tint = Theme.record)
+            SecondaryButton(null, onDelete, icon = Icons.Outlined.Delete, tint = Theme.record, description = "Delete match")
         }
     }
 }

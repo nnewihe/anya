@@ -327,6 +327,10 @@ class AppModel(private val context: Context) {
                 wait(controller, "signIn", "Recorded. Sign in to make the reel.")
                 openForMatch(id, Screen.SignIn)
             }
+            EntitlementRepo.Gate.NeedsEmailVerification -> {
+                wait(controller, "verify", "Confirm your email to make the reel: tap the link we sent you, then Make the reel.")
+                openForMatch(id, Screen.Account)
+            }
             is EntitlementRepo.Gate.Refused -> {
                 val next = gate.nextFreeAt?.let { " Your next free match is ${day(it)}." } ?: ""
                 wait(controller, "premium", "Waiting for Premium. Your match is saved.$next")

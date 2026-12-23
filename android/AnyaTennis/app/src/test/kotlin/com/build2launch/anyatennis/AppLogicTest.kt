@@ -60,6 +60,16 @@ class AppLogicTest {
     }
 
     @Test
+    fun manifestAcceptsEveryWaitingReasonTheAppWrites() {
+        // A reason missing here made the match fail to load and vanish from My matches ("verify", 0.2.6).
+        for (why in listOf("signIn", "premium", "network", "verify")) {
+            val waiting = manifest().copy(state = MatchManifest.State.failed, waiting = why)
+            assertEquals(waiting, waiting.validated(id))
+        }
+        assertThrows(MatchManifest.Invalid::class.java) { manifest().copy(waiting = "somethingElse").validated(id) }
+    }
+
+    @Test
     fun manifestRefusesWhatTheAppNeverWrites() {
         assertThrows(MatchManifest.Invalid::class.java) { manifest().validated("other-folder") }
         assertThrows(MatchManifest.Invalid::class.java) {

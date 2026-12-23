@@ -66,7 +66,10 @@ object MatchStore {
 
     /** Every match, newest first. Folders without a readable manifest are skipped. */
     fun all(): List<MatchManifest> =
-        (base.list() ?: emptyArray()).mapNotNull { runCatching { load(it) }.getOrNull() }
+        (base.list() ?: emptyArray()).mapNotNull { id ->
+            // A manifest that won't load drops out of My matches: say so in the log.
+            runCatching { load(id) }.onFailure { android.util.Log.w("AnyaStore", "match $id won't load", it) }.getOrNull()
+        }
             .sortedByDescending { it.createdAt }
 
     fun delete(id: String) {

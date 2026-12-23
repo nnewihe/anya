@@ -39,7 +39,7 @@ data class MatchManifest(
     val lastError: String? = null,
     // Premium (Android only; iOS keeps its own): how this match was let through the
     // gate (unlimited | free | grace | unconfigured), null until it has been; and
-    // what it is waiting for when it hasn't (signIn | premium | network).
+    // what it is waiting for when it hasn't (signIn | premium | network | verify: an unconfirmed email).
     val premium: String? = null,
     val waiting: String? = null,
 ) {
@@ -146,7 +146,7 @@ data class MatchManifest(
     companion object {
         const val REEL_FILE = "reel.mp4"
         val PREMIUM_KINDS = setOf("unlimited", "free", "grace", "unconfigured")
-        val WAITING_FOR = setOf("signIn", "premium", "network")
+        val WAITING_FOR = setOf("signIn", "premium", "network", "verify")
         const val YOUTUBE_UPLOAD_PREFIX = "https://www.googleapis.com/upload/youtube/v3/videos?"
         private val PART = Regex("""^part-\d{3}\.mp4$""")
         private val NEAR = Regex("""^proxies/near-\d{5}\.mp4$""")
