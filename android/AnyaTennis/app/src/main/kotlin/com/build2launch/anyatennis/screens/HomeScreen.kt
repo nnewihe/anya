@@ -37,6 +37,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.build2launch.anyatennis.app.AppModel
@@ -62,8 +63,12 @@ fun HomeScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Wordmark()
-                Spacer(Modifier.weight(1f))
+                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    model.auth.greeting?.let {
+                        Text(it, style = Theme.display(24, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Wordmark()
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     SecondaryButton(if (finished == 0) "My matches" else "My matches · $finished", { model.showMatches() },
                         icon = Icons.Outlined.VideoLibrary)

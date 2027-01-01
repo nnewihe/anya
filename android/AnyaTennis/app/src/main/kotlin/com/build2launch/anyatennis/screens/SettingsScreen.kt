@@ -1,4 +1,4 @@
-// SettingsScreen.kt -- the two choices (SettingsView.swift's twin), laid out as
+// SettingsScreen.kt -- the account, then two choices (SettingsView.swift's twin), laid out as
 // My matches is: a back button and title, then a labelled section per setting,
 // each option a card with what it means. Changes apply to new matches only.
 package com.build2launch.anyatennis.screens
@@ -52,6 +52,11 @@ fun SettingsScreen(model: AppModel) {
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 CircleIconButton(Icons.Filled.ArrowBackIosNew, "Back") { model.showHome() }
                 Text("Settings", style = Theme.display(30, FontWeight.Black))
+            }
+
+            if (model.auth.available) {
+                AccountSection(model)
+                Spacer(Modifier.height(12.dp))
             }
 
             SectionLabel("Court")

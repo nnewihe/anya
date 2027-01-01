@@ -33,7 +33,6 @@ import java.time.format.FormatStyle
 
 const val TERMS_URL = "https://nnewihe.github.io/anya/terms.html"
 const val PRIVACY_URL = "https://nnewihe.github.io/anya/privacy.html#android"
-const val DELETE_ACCOUNT_URL = "https://nnewihe.github.io/anya/delete-account.html"
 
 fun Context.findActivity(): Activity? {
     var c: Context? = this

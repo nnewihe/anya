@@ -1,6 +1,6 @@
 // AccountScreen.kt -- the account icon on home: who is signed in, their plan and where
-// it is billed (with the store's manage link), a password for signing into
-// desktop, sign out, and delete the account (Play's data-deletion policy).
+// it is billed (with the store's manage link), and a password for signing into
+// desktop. Logging out and deleting the account are in Settings (AccountSection.kt).
 package com.build2launch.anyatennis.screens
 
 import androidx.compose.foundation.layout.Arrangement
@@ -9,11 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -27,12 +26,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.build2launch.anyatennis.account.AuthRepo
-import com.build2launch.anyatennis.account.BillingRepo
 import com.build2launch.anyatennis.app.AppModel
 import kotlinx.coroutines.launch
 
@@ -43,10 +42,7 @@ fun AccountScreen(model: AppModel) {
     val user = model.auth.user
     val info = model.entitlement.info
     var settingPassword by remember { mutableStateOf(false) }
-    var confirmingDelete by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var afterDelete by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(user?.uid) { if (user != null) model.entitlement.refresh() }
 
     AccountPage("Account", onBack = { model.closeAccountScreen() }) {
@@ -110,49 +106,12 @@ fun AccountScreen(model: AppModel) {
         }
 
         message?.let { Text(it, color = Theme.warning, fontSize = 15.sp) }
-        ActionRow("Sign out", Icons.AutoMirrored.Filled.Logout, { model.signOut() }, tint = androidx.compose.ui.graphics.Color.White)
-        ActionRow(if (deleting) "Deleting…" else "Delete account", Icons.Filled.DeleteForever, { confirmingDelete = true },
-            tint = Theme.record, enabled = !deleting)
-        Text("Your matches and reels stay on this phone either way.", color = Theme.tertiary, fontSize = 13.sp)
+        ActionRow("Log out or delete account", Icons.Outlined.Settings, { model.showSettings() }, tint = Color.White)
     }
 
     if (settingPassword) SetPasswordDialog(model.auth) { done ->
         settingPassword = false
         if (done) message = "Password set. Sign into Anya on your computer with ${model.auth.email}."
-    }
-    if (confirmingDelete) AlertDialog(
-        onDismissRequest = { confirmingDelete = false },
-        title = { Text("Delete your Anya account?") },
-        text = { Text("Your account, Premium and match count are deleted from our server, and this can't be undone. " +
-            "A Google Play subscription is not cancelled by this: cancel it in Google Play so you aren't charged again.") },
-        confirmButton = { TextButton(onClick = {
-            confirmingDelete = false
-            deleting = true
-            scope.launch {
-                try {
-                    afterDelete = model.deleteAccount()
-                } catch (e: Throwable) {
-                    message = "Couldn't delete the account: ${e.message ?: "try again"}. You can also delete it at $DELETE_ACCOUNT_URL"
-                } finally {
-                    deleting = false
-                }
-            }
-        }) { Text("Delete account", color = Theme.record) } },
-        dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } },
-        containerColor = Theme.cardRaised,
-    )
-    afterDelete?.let { store ->
-        AlertDialog(
-            onDismissRequest = { afterDelete = null; model.signOut() },
-            title = { Text("Account deleted") },
-            text = { Text(if (store) "Your store subscription is still active. Cancel it in Google Play (or the App Store, if you subscribed on an iPhone) so you aren't charged again."
-                          else "Your Anya account has been deleted.") },
-            confirmButton = { TextButton(onClick = { afterDelete = null; model.signOut() }) { Text("OK") } },
-            dismissButton = if (store) ({ TextButton(onClick = {
-                context.openUrl(BillingRepo.manageUrl(context.packageName))
-            }) { Text("Open Google Play") } }) else null,
-            containerColor = Theme.cardRaised,
-        )
     }
 }
 

@@ -91,6 +91,7 @@ fun RootScreen(model: AppModel, requestPermissions: (() -> Unit) -> Unit) {
         AppModel.Screen.SignIn, AppModel.Screen.Paywall, AppModel.Screen.Account -> BackHandler { model.closeAccountScreen() }
         else -> {}
     }
+    AccountDeletedDialog(model)
     model.error?.let { message ->
         AlertDialog(
             onDismissRequest = { model.error = null },

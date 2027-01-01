@@ -424,12 +424,34 @@ class AppModel(private val context: Context) {
         screen = Screen.Home
     }
 
-    /** deleteAccount(); true if a Play subscription must still be cancelled in the Play Store. */
-    suspend fun deleteAccount(): Boolean {
-        val store = entitlement.deleteAccount()
-        auth.signOut()
-        return store
+    /** Deleting the account: kept here, not in a screen, so leaving Settings can't cancel it halfway. */
+    sealed class Deletion {
+        object Working : Deletion()
+        /** `storeSubscription`: one must still be cancelled in the Play Store or App Store. */
+        class Done(val storeSubscription: Boolean) : Deletion()
+        class Failed(val why: String) : Deletion()
     }
+
+    var deletion by mutableStateOf<Deletion?>(null)
+        private set
+
+    fun deleteAccount() {
+        if (deletion == Deletion.Working) return
+        deletion = Deletion.Working
+        scope.launch {
+            deletion = try {
+                val store = entitlement.deleteAccount()
+                auth.signOut()
+                if (screen == Screen.Settings || screen == Screen.Account) screen = Screen.Home
+                Deletion.Done(store)
+            } catch (e: Throwable) {
+                Log.w("AnyaAccount", "deleteAccount failed", e)
+                Deletion.Failed("Check your connection and try again.")
+            }
+        }
+    }
+
+    fun deletionSeen() { deletion = null }
 
     private fun day(unixSeconds: Long): String =
         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(unixSeconds))
@@ -449,7 +471,10 @@ class AppModel(private val context: Context) {
     fun showMatches() = leave(Screen.List)
 
     /** Settings: when to mark the court, recording quality. */
-    fun showSettings() = leave(Screen.Settings)
+    fun showSettings() {
+        if (deletion is Deletion.Failed) deletion = null   // an old failure, already read
+        leave(Screen.Settings)
+    }
 
     private fun leave(destination: Screen) {
         if (current?.isRecording != true) {
