@@ -76,9 +76,9 @@ Use these for both Beta App Review and App Review. Fill in the demo account firs
 >
 > **Demo account (Premium):** email `DEMO_EMAIL_HERE`, password `DEMO_PASSWORD_HERE`.
 >
-> **Premium and the paywall.** Free accounts get one reel every 60 days; Anya Premium (auto-renewing, `anya.premium.monthly` and `anya.premium.annual`, each with a 2-week free trial) makes a reel of every match. To see the paywall: sign out (gear at the top right → Sign out), sign in with Apple or a new email account, record and make a reel (the free one), then record a second match: its reel opens the paywall and the match waits in My matches as "Waiting for Premium". The paywall is also reachable from the line under the home screen's buttons. It has Restore Purchases and links to the Terms of Use and Privacy Policy.
+> **Premium and the paywall.** Free accounts get one reel every 60 days; Anya Premium (auto-renewing, `anya.premium.monthly` and `anya.premium.annual`, each with a 2-week free trial) makes a reel of every match. To see the paywall: log out (gear at the top right → Log out), sign in with Apple or a new email account, record and make a reel (the free one), then record a second match: its reel opens the paywall and the match waits in My matches as "Waiting for Premium". The paywall is also reachable from the line under the home screen's buttons. It has Restore Purchases and links to the Terms of Use and Privacy Policy.
 >
-> **Accounts.** Sign in with Apple, Google or email and password. Account deletion: gear → Delete account. Premium bought on our website or as a gift is honoured in the app (the same account works on iPhone, Android and computer), but the app never links to or mentions web purchases.
+> **Accounts.** Sign in with Apple, Google or email and password. Account deletion: gear → Delete account, then type DELETE. Premium bought on our website or as a gift is honoured in the app (the same account works on iPhone, Android and computer), but the app never links to or mentions web purchases.
 >
 > The app needs at least 10 GB of free storage to start recording, because a match is about 15 GB an hour at 4K (about 8 GB at 1080p, in Settings).
 >

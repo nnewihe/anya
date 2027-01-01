@@ -106,8 +106,14 @@ final class AppModel: ObservableObject {
         case signIn
         case paywall(String?)
         case account
+        case deleteAccount
         var id: String {
-            switch self { case .signIn: "signIn"; case .paywall: "paywall"; case .account: "account" }
+            switch self {
+            case .signIn: "signIn"
+            case .paywall: "paywall"
+            case .account: "account"
+            case .deleteAccount: "deleteAccount"
+            }
         }
     }
 

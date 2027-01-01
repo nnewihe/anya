@@ -1,6 +1,6 @@
 // SettingsView.swift
 //
-// From the gear on Home. Two choices, each applying to the next new match:
+// From the gear on Home. The account (AccountSection.swift), then two choices, each applying to the next new match:
 //   Mark the court      before recording (analysed live) or after Stop
 //   Recording quality   4K or 1080p (only what this phone's camera can do)
 import SwiftUI
@@ -28,6 +28,7 @@ private struct SettingsForm: View {
                     Text("Settings").font(Theme.display(30, .heavy))
                     Spacer()
                 }
+                AccountSection()
                 HStack(alignment: .top, spacing: 20) {
                     section("Mark the court", footnote: "Applies to the next match you start.") {
                         ForEach(CourtTiming.allCases) { timing in

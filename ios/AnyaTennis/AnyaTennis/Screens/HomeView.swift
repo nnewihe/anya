@@ -1,6 +1,6 @@
 // HomeView.swift
 //
-// The first screen: the app's tagline, centred, and the two ways in,
+// The first screen: "Hi, Sam" when signed in, the app's tagline, centred, and the two ways in,
 // "Start a match" and "My matches"; the gear opens Settings, the person icon the
 // account, and a line under the buttons says what the plan allows ("1 free match available").
 import SwiftUI
@@ -39,7 +39,13 @@ struct HomeView: View {
 
     private var topBar: some View {
         HStack {
-            Wordmark()
+            VStack(alignment: .leading, spacing: 6) {
+                if let user = auth.user {
+                    Text(AccountNames.greeting(name: user.name, email: user.email))
+                        .font(.title3.weight(.semibold)).lineLimit(1)
+                }
+                Wordmark()
+            }
             Spacer()
             Button { model.showMatches() } label: {
                 Label(finished.isEmpty ? "My matches" : "My matches · \(finished.count)", systemImage: "film.stack")

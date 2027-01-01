@@ -32,6 +32,8 @@ struct AccountUser: Equatable, Codable {
     var email: String
     /// Firebase provider ids: "apple.com", "google.com", "password".
     var providers: [String]
+    /// As Google or Apple gave it; email accounts have none.
+    var name: String?
 
     var hasPassword: Bool { providers.contains("password") }
     var signedInWith: String {
@@ -123,14 +125,15 @@ final class AuthService: ObservableObject {
     /// The stub's stand-in for a provider sign-in.
     func stubSignIn(provider: String) async throws {
         let email = provider == "apple.com" ? "apple-user@privaterelay.appleid.com" : "player@gmail.com"
-        user = StubBackend.shared.signIn(email: email, provider: provider)
+        user = StubBackend.shared.signIn(email: email, provider: provider,
+                                         name: provider == "google.com" ? "Sam Player" : nil)
     }
     #endif
 
     func signInWithGoogle() async throws {
         #if DEBUG
         if AccountConfig.usesStub {
-            user = StubBackend.shared.signIn(email: "player@gmail.com", provider: "google.com")
+            user = StubBackend.shared.signIn(email: "player@gmail.com", provider: "google.com", name: "Sam Player")
             return
         }
         #endif
@@ -287,7 +290,8 @@ final class AuthService: ObservableObject {
 
     #if canImport(FirebaseCore)
     private static func accountUser(_ user: User) -> AccountUser {
-        AccountUser(uid: user.uid, email: user.email ?? "", providers: user.providerData.map(\.providerID))
+        AccountUser(uid: user.uid, email: user.email ?? "", providers: user.providerData.map(\.providerID),
+                    name: user.displayName.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     /// Firebase errors in words a player can act on.

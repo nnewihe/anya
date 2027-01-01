@@ -1,8 +1,8 @@
 // AccountView.swift
 //
 // The signed-in account: the plan and where it's billed (with the one place
-// to manage it), a password for the desktop app, sign out, and deleting the
-// account (Apple 5.1.1(v)).
+// to manage it) and a password for the desktop app. Logging out and deleting
+// the account are in Settings (AccountSection.swift).
 import StoreKit
 import SwiftUI
 
@@ -15,9 +15,6 @@ struct AccountView: View {
     @State private var confirm = ""
     @State private var passwordBusy = false
     @State private var passwordMessage: String?
-    @State private var confirmDelete = false
-    @State private var busy = false
-    @State private var error: String?
 
     var body: some View {
         ScrollView {
@@ -27,27 +24,13 @@ struct AccountView: View {
                     planCard
                     computerCard
                 }
-                HStack(spacing: 12) {
-                    Button("Sign out") { model.signOut() }.buttonStyle(.secondary)
-                    Spacer()
-                    if busy { ProgressView() }
-                    Button("Delete account", role: .destructive) { confirmDelete = true }
-                        .buttonStyle(SecondaryButtonStyle(tint: .red))
-                        .disabled(busy)
-                }
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+                Button("Log out or delete account") { model.sheet = nil; model.showSettings() }.buttonStyle(.secondary)
             }
             .padding(24)
         }
         .scrollIndicators(.hidden)
         .background(Theme.background.ignoresSafeArea())
         .task { await entitlements.refresh() }
-        .confirmationDialog("Delete your Anya account?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete account", role: .destructive) { delete() }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("Your account, Premium status and match count are deleted from Anya's server. Your recordings and reels stay on this iPhone. Deleting the account does not cancel an App Store subscription: cancel it in Settings › your name › Subscriptions.")
-        }
     }
 
     private var header: some View {
@@ -174,16 +157,6 @@ struct AccountView: View {
             } catch {
                 passwordMessage = error.localizedDescription
             }
-        }
-    }
-
-    private func delete() {
-        busy = true
-        error = nil
-        Task {
-            defer { busy = false }
-            do { try await model.deleteAccount() } catch is CancellationError {
-            } catch { self.error = error.localizedDescription }
         }
     }
 }

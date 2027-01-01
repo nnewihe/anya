@@ -34,6 +34,7 @@ struct RootView: View {
                 case .signIn: SignInView()
                 case .paywall(let reason): PaywallView(reason: reason)
                 case .account: AccountView()
+                case .deleteAccount: DeleteAccountView()
                 }
             }
             .preferredColorScheme(.dark)

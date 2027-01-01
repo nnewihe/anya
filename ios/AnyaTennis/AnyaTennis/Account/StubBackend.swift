@@ -46,12 +46,13 @@ final class StubBackend: AccountBackend {
 
     // ── auth ──────────────────────────────────────────────────────────────
 
-    func signIn(email: String, provider: String) -> AccountUser {
+    func signIn(email: String, provider: String, name: String? = nil) -> AccountUser {
         var state = self.state
         let uid = state.accounts.values.first { $0.user.email.lowercased() == email.lowercased() }?.user.uid
             ?? "stub-" + UUID().uuidString.prefix(8)
         var account = state.accounts[uid] ?? Account(user: AccountUser(uid: uid, email: email, providers: []))
         if !account.user.providers.contains(provider) { account.user.providers.append(provider) }
+        if let name { account.user.name = name }
         state.accounts[uid] = account
         state.signedIn = uid
         self.state = state

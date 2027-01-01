@@ -10,6 +10,7 @@
 		024005EDDF50F6FF4F3072C0 /* ReelExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12209BF467475B042C9D8C60 /* ReelExporter.swift */; };
 		094E1FA043787BDF42760D05 /* PurchaseFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB801685F67D235A4991F68 /* PurchaseFlowTests.swift */; };
 		1C3ABDBED68BF2FFE16B02B1 /* RecordedFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80FB1662876F38F1C5AC410A /* RecordedFrames.swift */; };
+		2116190946DED30D42CE2215 /* AccountNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFC90215A01B8A3C9B2C1FC /* AccountNames.swift */; };
 		21DDE61500C8DC021FE6AB31 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 9B94497291137DB4B2AA773D /* FirebaseAuth */; };
 		2DEDEDD4F3FAEC37E565437C /* PoseModel.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 9324D25332D16E7994081A9A /* PoseModel.mlpackage */; };
 		305D44A983ED101660D139A1 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 18AFDBF14201B677E654077A /* FirebaseFunctions */; };
@@ -28,8 +29,10 @@
 		6573A958F24EC5E91F9D6670 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FD6BE45D7BEDC17B3FE75C8 /* SetupView.swift */; };
 		76AFC344BC01FCF79D2E85E3 /* CourtTapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134B879545098E19A4C5A0E5 /* CourtTapView.swift */; };
 		78B8A8B3F53D935BD8BB16EE /* PaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88DDCCBA772E148FF7B930D9 /* PaywallView.swift */; };
+		7A16E9AA2007297A91F3259F /* AccountNamesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A77281F6AC10DE7C946A0C5 /* AccountNamesTests.swift */; };
 		8035B674BC6D5299CDDC701E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A03008560C924CA7B38F042C /* Assets.xcassets */; };
 		80416AE2F1B182DDD028C3C3 /* Anya2Engine in Frameworks */ = {isa = PBXBuildFile; productRef = FEB7C6CD54AA582B5A2D0B32 /* Anya2Engine */; };
+		8EB90C747EB8326FCDCF0AEC /* AccountSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29FEA6777A6581AAE2FA1A4A /* AccountSection.swift */; };
 		97DCC7B5DA9CE6DE1F3F22FD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FC8ED64BCD45F4BFEB71419 /* SettingsView.swift */; };
 		99609078DB8BF5EDFB1822EC /* CalibrationFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB12216385564D1316AFE2D1 /* CalibrationFrame.swift */; };
 		9C57ED428356CF51889145BC /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3D8E122A0BC54F6817F6DC /* AuthService.swift */; };
@@ -74,6 +77,7 @@
 		12209BF467475B042C9D8C60 /* ReelExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReelExporter.swift; sourceTree = "<group>"; };
 		134B879545098E19A4C5A0E5 /* CourtTapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtTapView.swift; sourceTree = "<group>"; };
 		167C76EC496D4A58C97487B0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		29FEA6777A6581AAE2FA1A4A /* AccountSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSection.swift; sourceTree = "<group>"; };
 		2B8BE258F71D968A78551B90 /* AnyaTennis.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AnyaTennis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4AD5F216CA6C96C013532FB7 /* AnyaTennisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnyaTennisApp.swift; sourceTree = "<group>"; };
 		4DB801685F67D235A4991F68 /* PurchaseFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseFlowTests.swift; sourceTree = "<group>"; };
@@ -81,9 +85,11 @@
 		69624E5C1D3AB1F9FA50B97B /* RecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordView.swift; sourceTree = "<group>"; };
 		6D6A34AC2FAF3330F5128784 /* MatchDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchDetailView.swift; sourceTree = "<group>"; };
 		6EBAD796CBCA3626B10CA416 /* YouTubeUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeUploader.swift; sourceTree = "<group>"; };
+		6EFC90215A01B8A3C9B2C1FC /* AccountNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountNames.swift; sourceTree = "<group>"; };
 		6FD6BE45D7BEDC17B3FE75C8 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
 		765636A6DF53090C5F16C7B9 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
 		791471E97A7CAB9788E5F42E /* PhotosSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosSaver.swift; sourceTree = "<group>"; };
+		7A77281F6AC10DE7C946A0C5 /* AccountNamesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountNamesTests.swift; sourceTree = "<group>"; };
 		80FB1662876F38F1C5AC410A /* RecordedFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedFrames.swift; sourceTree = "<group>"; };
 		84803D21C9B255DD2E3A3EE8 /* AnyaTennis.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AnyaTennis.entitlements; sourceTree = "<group>"; };
 		88DDCCBA772E148FF7B930D9 /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
@@ -172,6 +178,7 @@
 		1348B85F71FE8FD807A3354C /* AnyaTennisTests */ = {
 			isa = PBXGroup;
 			children = (
+				7A77281F6AC10DE7C946A0C5 /* AccountNamesTests.swift */,
 				D3FF50F71432D886CBA194AB /* GraceTests.swift */,
 				4DB801685F67D235A4991F68 /* PurchaseFlowTests.swift */,
 			);
@@ -182,6 +189,8 @@
 			isa = PBXGroup;
 			children = (
 				9077BE9BC82A46AA75282615 /* AccountBackend.swift */,
+				6EFC90215A01B8A3C9B2C1FC /* AccountNames.swift */,
+				29FEA6777A6581AAE2FA1A4A /* AccountSection.swift */,
 				765636A6DF53090C5F16C7B9 /* AccountView.swift */,
 				AA3D8E122A0BC54F6817F6DC /* AuthService.swift */,
 				D052DD4D7AC702956FE56D27 /* EntitlementService.swift */,
@@ -419,6 +428,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7A16E9AA2007297A91F3259F /* AccountNamesTests.swift in Sources */,
 				355E6FD0D6A0624AE94B74B7 /* GraceTests.swift in Sources */,
 				094E1FA043787BDF42760D05 /* PurchaseFlowTests.swift in Sources */,
 			);
@@ -429,6 +439,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				3FE39985DF5484D7C0FE1674 /* AccountBackend.swift in Sources */,
+				2116190946DED30D42CE2215 /* AccountNames.swift in Sources */,
+				8EB90C747EB8326FCDCF0AEC /* AccountSection.swift in Sources */,
 				E3512EE96F576EB75F52EC49 /* AccountView.swift in Sources */,
 				AA94398728B561A823CA6A73 /* AnalysisScheduler.swift in Sources */,
 				DA0C9971906ED704372B10E0 /* AnyaTennisApp.swift in Sources */,
