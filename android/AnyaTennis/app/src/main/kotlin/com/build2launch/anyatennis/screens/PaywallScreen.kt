@@ -67,6 +67,10 @@ fun PaywallScreen(model: AppModel) {
                 PrimaryButton("Sign in", { model.signInThenPaywall() }, large = true)
             }
             info?.active == true -> Entitled(model)
+            billing.plans.isEmpty() && billing.plansProblem != null -> {
+                Text(billing.plansProblem!!, color = Theme.warning, fontSize = 15.sp)
+                PrimaryButton("Try again", { scope.launch { billing.loadPlans() } })
+            }
             billing.plans.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 Text("Loading prices from Google Play…", color = Theme.secondary)

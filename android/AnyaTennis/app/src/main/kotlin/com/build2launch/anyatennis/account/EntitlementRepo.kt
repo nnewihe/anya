@@ -32,6 +32,8 @@ class EntitlementRepo(context: Context, private val auth: AuthRepo) {
         /** Make the reel. `kind`: unlimited | free | grace | unconfigured. */
         data class Proceed(val kind: String) : Gate()
         object NeedsSignIn : Gate()
+        /** An email/password account whose address isn't confirmed: the server won't count a free match for it. */
+        object NeedsEmailVerification : Gate()
         data class Refused(val nextFreeAt: Long?) : Gate()
         /** A free user with no connection: the claim needs one network call. */
         object Offline : Gate()
@@ -42,6 +44,8 @@ class EntitlementRepo(context: Context, private val auth: AuthRepo) {
     suspend fun gate(matchId: String): Gate {
         if (!auth.available) return Gate.Proceed("unconfigured")
         val uid = auth.uid ?: return Gate.NeedsSignIn
+        // The link may have been tapped since sign-in: the token says so only once refreshed.
+        auth.reloadIfUnverified()
         return try {
             val result = call("claimMatch", mapOf("matchId" to matchId, "platform" to "android"))
             rememberToken(uid, online = true)
@@ -58,6 +62,7 @@ class EntitlementRepo(context: Context, private val auth: AuthRepo) {
         } catch (e: Throwable) {
             when {
                 isUnauthenticated(e) -> Gate.NeedsSignIn
+                isUnverified(e) && auth.needsEmailVerification -> Gate.NeedsEmailVerification
                 isNetwork(e) -> {
                     val verdict = offlineVerdict(uid)
                     Log.i(TAG, "claim offline: ${verdict.state} (${verdict.reason})")
@@ -143,6 +148,9 @@ class EntitlementRepo(context: Context, private val auth: AuthRepo) {
                 e.code == FirebaseFunctionsException.Code.DEADLINE_EXCEEDED || (e.cause?.let(::isNetwork) ?: false)
             else -> e.cause?.let(::isNetwork) ?: false
         }
+
+        /** claimMatch's refusal for an unconfirmed email/password account (functions/src/quota.ts). */
+        fun isUnverified(e: Throwable) = e is FirebaseFunctionsException && e.code == FirebaseFunctionsException.Code.FAILED_PRECONDITION
 
         fun isUnauthenticated(e: Throwable) = e is FirebaseFunctionsException && e.code == FirebaseFunctionsException.Code.UNAUTHENTICATED
     }

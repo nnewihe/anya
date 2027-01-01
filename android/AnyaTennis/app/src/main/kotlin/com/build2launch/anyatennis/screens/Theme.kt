@@ -137,7 +137,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 /** Quiet capsule: the other actions. */
 @Composable
 fun SecondaryButton(text: String?, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null,
-                    tint: Color = Color.White, enabled: Boolean = true) {
+                    tint: Color = Color.White, enabled: Boolean = true, description: String? = text) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Row(
@@ -147,7 +147,7 @@ fun SecondaryButton(text: String?, onClick: () -> Unit, modifier: Modifier = Mod
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val color = tint.copy(alpha = if (enabled) 1f else 0.4f)
-        if (icon != null) Icon(icon, text, tint = color, modifier = Modifier.size(18.dp))
+        if (icon != null) Icon(icon, description, tint = color, modifier = Modifier.size(18.dp))
         if (text != null) Text(text, color = color, fontWeight = FontWeight.Medium, fontSize = 16.sp)
     }
 }

@@ -52,6 +52,9 @@ class BillingRepo(
 
     var plans by mutableStateOf<List<Plan>>(emptyList())
         private set
+    /** Why the plans couldn't be loaded (Play unreachable, no Google account, product missing); null while loading or loaded. */
+    var plansProblem by mutableStateOf<String?>(null)
+        private set
     var busy by mutableStateOf(false)
         private set
     /** Something to tell the user after a purchase (success, pending, or a problem). */
@@ -86,17 +89,26 @@ class BillingRepo(
 
     /** The plans and prices for the paywall. */
     suspend fun loadPlans() {
-        if (!auth.available || !ready()) return
+        plansProblem = null
+        if (!auth.available) { plansProblem = "Purchases aren't set up in this build."; return }
+        if (!ready()) { plansProblem = UNREACHABLE; return }
         val params = QueryProductDetailsParams.newBuilder().setProductList(listOf(
             QueryProductDetailsParams.Product.newBuilder().setProductId(PRODUCT_ID).setProductType(BillingClient.ProductType.SUBS).build(),
         )).build()
         val result = client.queryProductDetails(params)
         if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
             Log.w(TAG, "product details: ${result.billingResult.debugMessage}")
+            plansProblem = UNREACHABLE
             return
         }
-        val details = result.productDetailsList?.firstOrNull { it.productId == PRODUCT_ID } ?: return
-        plans = plansFrom(details)
+        val details = result.productDetailsList?.firstOrNull { it.productId == PRODUCT_ID }
+        val loaded = details?.let { plansFrom(it) }.orEmpty()
+        if (loaded.isEmpty()) {
+            Log.w(TAG, "product details: no $PRODUCT_ID plans for this account")
+            plansProblem = "Anya Premium isn't available from Google Play on this phone right now."
+            return
+        }
+        plans = loaded
     }
 
     private fun plansFrom(details: ProductDetails): List<Plan> {
@@ -148,8 +160,16 @@ class BillingRepo(
             if (userStarted) message = "Google Play isn't reachable right now."
             return
         }
-        val result = client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build())
-        if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) return
+        // With auto-reconnection, isReady stays true while Play is unreachable, and this
+        // query then never answers (seen on the emulator with no Google account): time it out.
+        val result = withTimeoutOrNull(20_000) {
+            client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build())
+        }
+        if (result == null || result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+            Log.w(TAG, "purchases: ${result?.billingResult?.debugMessage ?: "no answer from Google Play"}")
+            if (userStarted) message = "Google Play isn't reachable right now."
+            return
+        }
         val mine = result.purchasesList.filter { PRODUCT_ID in it.products }
         // Acknowledged means the server has already verified it; refreshing picks up any change.
         val toVerify = mine.filter { userStarted || !it.isAcknowledged }
@@ -200,6 +220,7 @@ class BillingRepo(
 
     companion object {
         private const val TAG = "AnyaBilling"
+        private const val UNREACHABLE = "Couldn't reach Google Play. Check you're signed into the Play Store and online, then try again."
         const val PRODUCT_ID = "premium"
         const val MONTHLY = "monthly"
         const val ANNUAL = "annual"
