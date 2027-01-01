@@ -30,6 +30,24 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Server-only collections added for Premium across platforms. Listed for
+    // documentation: the catch-all below already denies them.
+    //   appleTx/{originalTransactionId}  -> uid (App Store subscription owner)
+    //   playTokens/{tokenHash}           -> uid (Play subscription owner)
+    //   storeEvents/{id}                 App Store / Play notification idempotency
+    //   giftCodes/{sha256}               gift code state; codes never stored in clear here
+    //   giftOrders/{checkoutSessionId}   gift purchases (holds the code for delivery)
+    //   deletedAccounts/{emailHash}      trial / refund / free-match tombstones
+    //   mail/{id}                        outbound email for the Trigger Email extension
+    match /appleTx/{id} { allow read, write: if false; }
+    match /playTokens/{id} { allow read, write: if false; }
+    match /storeEvents/{id} { allow read, write: if false; }
+    match /giftCodes/{id} { allow read, write: if false; }
+    match /giftOrders/{id} { allow read, write: if false; }
+    match /deletedAccounts/{id} { allow read, write: if false; }
+    match /mail/{id} { allow read, write: if false; }
+    match /giftBatches/{id} { allow read, write: if false; }
+
     match /{document=**} {
       allow read, write: if false;
     }

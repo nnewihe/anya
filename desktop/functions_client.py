@@ -88,7 +88,7 @@ def call(name, id_token, data=None, opener=None):
     return payload.get("result", {})
 
 
-# ── The five calls, named ──────────────────────────────────────────────────
+# ── The calls, named ──────────────────────────────────────────────────
 
 def create_checkout_session(id_token, plan="annual", opener=None):
     """Returns a hosted Stripe Checkout URL to open in the system browser."""
@@ -113,6 +113,15 @@ def get_entitlement(id_token, opener=None):
 
 def cancel_and_refund(id_token, opener=None):
     return call("cancelAndRefund", id_token, opener=opener)
+
+
+def delete_account(id_token, opener=None):
+    """Delete the account for good: sign-in, user record and subscription.
+
+    `storeSubscription` in the result is "apple", "google" or None: a phone
+    subscription the server cannot cancel, so the user has to.
+    """
+    return call("deleteAccount", id_token, opener=opener)
 
 
 def revoke_sessions(id_token, opener=None):

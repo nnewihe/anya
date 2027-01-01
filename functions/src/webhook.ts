@@ -29,8 +29,10 @@ import type Stripe from "stripe";
 import {
   PRICE_ANNUAL, PRICE_MONTHLY, REGION, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
 } from "./config";
-import { applyEntitlement, entitlementFromSubscription, planOf, revoked } from "./entitlement";
-import { stripe } from "./stripeClient";
+import { deadGrant, planOf, setGrant, stripeGrant } from "./entitlement";
+import { fulfilGiftOrder, voidGiftForPayment } from "./gifts";
+import { accountExists } from "./liveAccount";
+import { cancelSubscription, stripe } from "./stripeClient";
 
 /** Claim the event id, or report that someone already did.
  *  `create` fails if the document exists, which is exactly the atomic
@@ -138,11 +140,11 @@ async function applySubscription(
     throw new Error(`no current_period_end on subscription ${sub.id}`);
   }
 
-  const ent = dead
-    ? revoked()
-    : entitlementFromSubscription({ status: sub.status, current_period_end: periodEnd! });
+  const grant = dead
+    ? deadGrant(sub.id)
+    : stripeGrant({ status: sub.status, current_period_end: periodEnd!, id: sub.id }, plan);
 
-  await applyEntitlement(uid, ent, plan, {
+  const ent = await setGrant(uid, "stripe", grant, {
     subscription: {
       id: sub.id,
       status: sub.status,
@@ -153,9 +155,12 @@ async function applySubscription(
       cancelAtPeriodEnd: sub.cancel_at_period_end,
     },
     lastEventCreated: eventCreated,
-  });
+    // One trial per account, whichever platform it was taken on. Stripe
+    // reports the trial as a status; the stores report it on the transaction.
+    ...(sub.status === "trialing" ? { trialUsedAt: eventCreated } : {}),
+  }, true);
 
-  logger.info("entitlement applied", { uid, status: sub.status, active: ent.active });
+  logger.info("stripe grant applied", { uid, status: sub.status, active: ent.active });
 }
 
 export const stripeWebhook = onRequest(
@@ -200,9 +205,25 @@ async function handle(event: Stripe.Event): Promise<void> {
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as Stripe.Checkout.Session;
+
+      // A gift purchase: one-time payment, no account, no subscription.
+      if (session.mode === "payment" && session.metadata?.kind === "gift") {
+        await fulfilGiftOrder(session);
+        return;
+      }
+
       const uid = session.client_reference_id
         ?? (await uidFor(null, session.customer as string | null));
       if (!uid || !session.subscription) return;
+      if (!(await accountExists(uid))) {
+        // Deleted with the checkout page still open, then paid. Nobody is left
+        // to use or cancel this subscription, so stop it from renewing.
+        await cancelSubscription(session.subscription as string);
+        logger.error("checkout completed for a deleted account; subscription cancelled, refund by hand", {
+          uid, subscription: session.subscription,
+        });
+        return;
+      }
 
       const sub = await stripe().subscriptions.retrieve(session.subscription as string);
 
@@ -210,7 +231,9 @@ async function handle(event: Stripe.Event): Promise<void> {
       // exactly once — a later renewal must not restart the clock.
       const ref = getFirestore().doc(`users/${uid}`);
       const existing = await ref.get();
-      if (!existing.data()?.firstPaymentAt) {
+      // A checkout that starts a free trial takes no money, so it must not
+      // start the refund window: invoice.paid sets it on the first real charge.
+      if (!existing.data()?.firstPaymentAt && (session.amount_total ?? 0) > 0) {
         await ref.set(
           {
             firstPaymentAt: event.created,
@@ -245,7 +268,23 @@ async function handle(event: Stripe.Event): Promise<void> {
       if (!invoice.subscription) return;
       const sub = await stripe().subscriptions.retrieve(invoice.subscription as string);
       const uid = await uidFor(sub, invoice.customer as string);
-      if (uid) await applySubscription(uid, sub, event.created);
+      if (!uid) return;
+      if (!(await accountExists(uid))) {
+        logger.info("stripe event for a deleted account ignored", { uid, type: event.type });
+        return;
+      }
+
+      // The first invoice that actually took money anchors the refund window.
+      // With a trial that is the invoice at trial end, not the $0 one at
+      // checkout. Written once; a renewal must not restart the clock.
+      if ((invoice.amount_paid ?? 0) > 0) {
+        const ref = getFirestore().doc(`users/${uid}`);
+        const snap = await ref.get();
+        if (!snap.data()?.firstPaymentAt) {
+          await ref.set({ firstPaymentAt: event.created, paymentProblem: false }, { merge: true });
+        }
+      }
+      await applySubscription(uid, sub, event.created);
       return;
     }
 
@@ -256,7 +295,7 @@ async function handle(event: Stripe.Event): Promise<void> {
       // Record it so the account screen can say something useful.
       const invoice = event.data.object as Stripe.Invoice;
       const uid = await uidFor(null, invoice.customer as string);
-      if (uid) {
+      if (uid && (await accountExists(uid))) {
         await getFirestore().doc(`users/${uid}`).set(
           { paymentProblem: true, updatedAt: Math.floor(Date.now() / 1000) },
           { merge: true }
@@ -271,13 +310,21 @@ async function handle(event: Stripe.Event): Promise<void> {
       // by hand from the Stripe dashboard has to revoke too, and has to burn
       // the one-time offer so it cannot then be claimed in the app.
       const charge = event.data.object as Stripe.Charge;
+
+      // A refunded gift: void its code if nobody has redeemed it yet.
+      if (charge.metadata?.kind === "gift" || (charge.payment_intent && !charge.customer)) {
+        if (await voidGiftForPayment(charge.payment_intent as string | null)) return;
+      }
+
       const uid = await uidFor(null, charge.customer as string);
       if (uid) {
-        await applyEntitlement(uid, revoked(), null, {
+        const snap = await getFirestore().doc(`users/${uid}`).get();
+        const subId: string | null = snap.data()?.subscription?.id ?? null;
+        await setGrant(uid, "stripe", deadGrant(subId), {
           refundUsed: true,
           refundedAt: event.created,
           lastEventCreated: event.created,
-        });
+        }, !!subId);
         logger.info("entitlement revoked after refund", { uid });
       }
       return;

@@ -1,17 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Anya Tennis privacy manifest. The app has no server, no analytics and no
-  tracking: recordings stay on the phone unless the user saves them to their
-  own Photos or uploads them to their own YouTube channel (GoogleSignIn ships
-  its own manifest).
+  Anya Tennis privacy manifest. No analytics and no tracking: recordings stay
+  on the phone unless the user saves them to their own Photos or uploads them
+  to their own YouTube channel (GoogleSignIn ships its own manifest).
+
+  Collected, for the account and Premium only (App Functionality, linked to
+  the user, never tracking), through Firebase Auth and Cloud Functions:
+    email address     the Anya account (Apple, Google or email sign-in)
+    user ID           the Firebase uid, and the match ids claimMatch counts
+                      toward the free match (a random id, no video or results)
+    purchase history  App Store subscription transactions, verified by the
+                      server (verifyAppleTransaction)
+  Firebase's SDKs ship their own manifests.
 
   Required-reason APIs the app itself calls:
     disk space    MatchStore.freeBytes (volumeAvailableCapacityForImportantUsage):
                   refuses to start recording under 10 GB free, ends a part
                   before the disk fills (E174.1), and shows "N GB left" while
                   recording (85F4.1)
-    UserDefaults  the app's own settings and Debug launch options (CA92.1)
+    UserDefaults  the app's own settings, the offline-grace clock and count
+                  (EntitlementService), and Debug launch options (CA92.1)
 -->
 <plist version="1.0">
 <dict>
@@ -20,7 +29,44 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeEmailAddress</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeUserID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePurchaseHistory</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>

@@ -1,7 +1,7 @@
 // MatchManifest.swift
 //
 // Everything about one match that must survive the app being killed:
-// the recording's parts, the court (tapped after Stop), how far analysis got,
+// the recording's parts, the court (tapped before recording or after Stop), how far analysis got,
 // and the outputs.
 // Saved as manifest.json in the match's folder (MatchStore), atomically, on
 // every state change.
@@ -9,13 +9,15 @@ import Foundation
 
 struct MatchManifest: Codable, Identifiable {
     enum State: String, Codable {
-        case calibrated     // older builds only: corners tapped before recording, nothing recorded yet
+        case calibrated     // builds 1-2 only: corners tapped before recording, nothing recorded yet
         case recording      // a part is being written (or the app died mid-part)
         case paused         // between parts: interrupted, can resume recording
         case needsCourt     // Stop tapped; waiting for the four corners to be tapped
         case finishing      // court known: the far pass, camera track and reel
         case finished       // reel ready
         case failed         // finishing failed; can be retried
+        case awaitingPremium // court known, but the reel needs sign-in, Premium or
+                             // the internet (AppModel's reel gate); lastError says which
     }
 
     struct Point: Codable { var x: Double; var y: Double }
@@ -38,7 +40,7 @@ struct MatchManifest: Codable, Identifiable {
         var firstSourceFrame: Int
         var count: Int
         var nearFile: String
-        var farFile: String?             // older builds only: the far band was cut while recording
+        var farFile: String?             // court tapped before recording: the far band, cut while recording
     }
 
     struct Info: Codable {
@@ -72,6 +74,10 @@ struct MatchManifest: Codable, Identifiable {
     var courtCorners: [Point]?           // analysis px (960x540): near-left, near-right, far-right, far-left; nil until tapped
     var band: Band?                      // from the corners
     var calibrationSample: Int?          // the pose sample (source frame) the corners were tapped on
+    /// The corners were tapped before recording (Settings): the far pass and
+    /// camera track run live from the far proxies, into finish.log.
+    /// nil in matches from builds before 6.
+    var liveCourt: Bool?
     var parts: [Part] = []
     var segments: [Segment] = []
     var samplesAnalysed = 0              // pose samples in the perception log
@@ -81,6 +87,9 @@ struct MatchManifest: Codable, Identifiable {
     var savedRawToPhotos = false
     var upload = Upload()
     var lastError: String?
+    /// When the reel gate let this match through (claimMatch, or offline
+    /// grace): a retry of a failed finish doesn't ask again.
+    var reelAllowedAt: Date?
 
     /// The court is known: the far pass and everything after it can run.
     var hasCourt: Bool { courtCorners != nil && band != nil }

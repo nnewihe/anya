@@ -286,7 +286,7 @@ entitlement is confirmed. The server half lives in `functions/` — see
 | `functions_client.py` | Calling the Cloud Functions callables. |
 | `authworker.py` | All of the above, on QThreads. |
 | `gate_screen.py` | The signed-out / unentitled screen. |
-| `account_dialog.py` | Plan, billing, cancel & refund, sign out. |
+| `account_dialog.py` | Settings: plan, billing, cancel & refund, log out, delete account. |
 | `firebase_config.py` | Public identifiers only — see its docstring. |
 
 Two rules worth not rediscovering:

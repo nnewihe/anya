@@ -284,6 +284,37 @@ def google_post_body(google_id_token):
     )
 
 
+# "Hide My Email" addresses: the part before the @ is random letters.
+_APPLE_RELAY = "@privaterelay.appleid.com"
+
+
+def display_name(session):
+    """The name on the account ("Sam Player"), or "". Google and Apple
+    accounts carry one in the ID token; email sign-ups have none."""
+    try:
+        claims = decode_jwt_payload(session.last_id_token)
+    except ValueError:
+        return ""
+    name = claims.get("name")
+    return name.strip() if isinstance(name, str) else ""
+
+
+def greeting(session):
+    """"Hi, Sam": the first name, else the email up to the @.
+
+    The same rule as the phone apps (AccountNames.kt, AccountNames.swift).
+    """
+    name = display_name(session).split()
+    email = (session.email or "").strip()
+    if name:
+        who = name[0]
+    elif email.lower().endswith(_APPLE_RELAY):
+        who = ""
+    else:
+        who = email.split("@")[0]
+    return f"Hi, {who}" if who else "Hi there"
+
+
 def token_looks_like_ours(claims, uid=None):
     """Structural check on a decoded ID token: is this our project's token?
 
@@ -307,5 +338,5 @@ def token_looks_like_ours(claims, uid=None):
 __all__ = [
     "AuthError", "friendly_message", "decode_jwt_payload", "sign_up", "sign_in",
     "sign_in_with_idp", "refresh", "send_password_reset", "send_email_verification",
-    "lookup", "google_post_body", "token_looks_like_ours", "GOOGLE_CLIENT_ID",
+    "lookup", "google_post_body", "display_name", "greeting", "token_looks_like_ours", "GOOGLE_CLIENT_ID",
 ]

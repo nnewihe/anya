@@ -49,6 +49,10 @@ class AuthRepo(private val context: Context) {
 
     val uid: String? get() = user?.uid
     val email: String? get() = user?.email
+    /** "Sam Player" from a Google or Apple account; null for an email sign-up. */
+    val name: String? get() = user?.displayName?.trim()?.ifEmpty { null }
+    /** "Hi, Sam" for the home page; null when signed out. */
+    val greeting: String? get() = user?.let { AccountNames.greeting(it.displayName, it.email) }
     val projectId: String? get() = if (available) FirebaseApp.getInstance().options.projectId else null
 
     /** The account can already sign into desktop with a password. */

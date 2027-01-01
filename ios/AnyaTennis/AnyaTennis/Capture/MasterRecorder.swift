@@ -1,6 +1,6 @@
 // MasterRecorder.swift
 //
-// The full-quality recording of one part: 4K HEVC + AAC in a .mov.
+// The full-quality recording of one part: HEVC (4K or 1080p) + AAC in a .mov.
 // Fragmented every 2 s (movieFragmentInterval): if the app is killed, the
 // file is still playable up to the last fragment, so a crash costs seconds
 // of the match, not the match.
@@ -14,7 +14,7 @@ final class MasterRecorder {
     private var started = false
     private(set) var framesWritten = 0
 
-    init(url: URL, width: Int, height: Int, withAudio: Bool) throws {
+    init(url: URL, width: Int, height: Int, bitRate: Int, withAudio: Bool) throws {
         self.url = url
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
@@ -22,8 +22,8 @@ final class MasterRecorder {
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [
-                // ~11 GB an hour; with the proxies ~15 GB (MatchController's check).
-                AVVideoAverageBitRateKey: 25_000_000,
+                // CaptureResolution.masterBitRate: ~11 GB an hour at 4K.
+                AVVideoAverageBitRateKey: bitRate,
                 // A key frame every second keeps passthrough cuts tight.
                 AVVideoMaxKeyFrameIntervalKey: 30,
                 AVVideoExpectedSourceFrameRateKey: 30,
@@ -68,7 +68,7 @@ final class MasterRecorder {
         video.markAsFinished()
         audio?.markAsFinished()
         await writer.finishWriting()
-        try? MatchStore.excludeFromBackup(url)   // ~15 GB an hour; Photos is the keeper
+        try? MatchStore.excludeFromBackup(url)   // GBs an hour; Photos is the keeper
     }
 
     var error: Error? { writer.error }

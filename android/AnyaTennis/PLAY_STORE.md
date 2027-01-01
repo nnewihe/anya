@@ -199,7 +199,7 @@ Then add these instructions, adapted from the iOS review notes:
 >
 > The app needs a rear camera that records 4K or 1080p at 30 fps, and free storage to start recording: at least 10 GB at 4K (a match is about 15 GB an hour) or 5 GB at 1080p (about 8 GB an hour).
 >
-> Making a reel needs an Anya account (Google, Apple or email). Free accounts get one reel every 60 days; Anya Premium (a Google Play subscription) removes the limit. Recording never needs an account. The match count and the subscription are checked with our server, which receives only the account, a random match id and the purchase token; the video and analysis stay on the device. Accounts can be deleted in the app (account icon → Delete account) or at https://nnewihe.github.io/anya/delete-account.html.
+> Making a reel needs an Anya account (Google, Apple or email). Free accounts get one reel every 60 days; Anya Premium (a Google Play subscription) removes the limit. Recording never needs an account. The match count and the subscription are checked with our server, which receives only the account, a random match id and the purchase token; the video and analysis stay on the device. Accounts can be deleted in the app (Settings → Delete account) or at https://nnewihe.github.io/anya/delete-account.html.
 
 ### Content rating (IARC questionnaire)
 
@@ -224,7 +224,7 @@ Google defines "collected" as data transmitted off the device by the app, and da
 
 - **Does your app collect or share any of the required user data types?** **Yes.**
 - **Is all of the user data collected by your app encrypted in transit?** **Yes** (Firebase and Play over TLS).
-- **Do you provide a way for users to request that their data is deleted?** **Yes**: in the app (account icon → Delete account) and on the web at **https://nnewihe.github.io/anya/delete-account.html** (Play requires the web URL too, under "Delete account URL").
+- **Do you provide a way for users to request that their data is deleted?** **Yes**: in the app (Settings → Delete account) and on the web at **https://nnewihe.github.io/anya/delete-account.html** (Play requires the web URL too, under "Delete account URL").
 - Data types, each **Collected: yes, Shared: no, Processed ephemerally: no, Required** (an account is needed to make a reel):
 
   | Category → type | Purpose | Why |
