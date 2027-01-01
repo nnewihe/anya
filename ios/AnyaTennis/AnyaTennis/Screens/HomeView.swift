@@ -1,8 +1,8 @@
 // HomeView.swift
 //
 // The first screen: the app's tagline, centred, and the two ways in,
-// "Start a match" and "My matches"; the gear opens the account, and a line
-// under the buttons says what the plan allows ("1 free match available").
+// "Start a match" and "My matches"; the gear opens Settings, the person icon the
+// account, and a line under the buttons says what the plan allows ("1 free match available").
 import SwiftUI
 
 struct HomeView: View {
@@ -45,7 +45,9 @@ struct HomeView: View {
                 Label(finished.isEmpty ? "My matches" : "My matches · \(finished.count)", systemImage: "film.stack")
             }
             .buttonStyle(.secondary)
-            CircleIconButton(systemImage: auth.isSignedIn ? "gearshape" : "person.crop.circle") {
+            CircleIconButton(systemImage: "gearshape") { model.showSettings() }
+                .accessibilityLabel("Settings")
+            CircleIconButton(systemImage: "person.crop.circle") {
                 model.sheet = auth.isSignedIn ? .account : .signIn
             }
             .accessibilityLabel(auth.isSignedIn ? "Account" : "Sign in")

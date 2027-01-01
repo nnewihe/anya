@@ -1,8 +1,8 @@
 # Anya Tennis on TestFlight and the App Store
 
 The app record is `com.build2launch.anyatennis`, team `696S9GCN96` (set in `project.yml`).
-Build 0.1.0 (1) was uploaded on 2026-11-26, 0.1.0 (2), the UI refresh, on 2026-11-27, 0.1.0 (3), the court tapped after Stop, on 2026-12-01, 0.1.0 (4), the Neural Engine crash fix, on 2026-12-01, and 0.1.0 (5), centred home and lower court panel, on 2026-12-01, all with Xcode 27.2 / the iOS 27.2 SDK, minimum iOS 16.0.
-0.2.0 (6) adds the Anya account and Premium (not uploaded yet; see "Premium" below).
+Build 0.1.0 (1) was uploaded on 2026-11-26, 0.1.0 (2), the UI refresh, on 2026-11-27, 0.1.0 (3), the court tapped after Stop, on 2026-12-01, 0.1.0 (4), the Neural Engine crash fix, on 2026-12-01, 0.1.0 (5), centred home and lower court panel, on 2026-12-01, and 0.1.0 (6), Settings (court before or after recording, 4K or 1080p), on 2026-12-02, all with Xcode 27.2 / the iOS 27.2 SDK, minimum iOS 16.0.
+0.2.0 (7) adds the Anya account and Premium (not uploaded yet; see "Premium" below).
 
 ## Before building 0.2.0: GoogleService-Info.plist
 
@@ -80,7 +80,9 @@ Use these for both Beta App Review and App Review. Fill in the demo account firs
 >
 > **Accounts.** Sign in with Apple, Google or email and password. Account deletion: gear → Delete account. Premium bought on our website or as a gift is honoured in the app (the same account works on iPhone, Android and computer), but the app never links to or mentions web purchases.
 >
-> The app needs at least 10 GB of free storage to start recording, because a match is about 15 GB an hour at 4K.
+> The app needs at least 10 GB of free storage to start recording, because a match is about 15 GB an hour at 4K (about 8 GB at 1080p, in Settings).
+>
+> Settings (the gear on the home screen) chooses when the court is tapped. The default is before recording: tap the four corners on the live camera picture, then Start recording. To review the after-Stop flow described above, choose "After recording" first.
 >
 > The optional YouTube upload uses Google Sign-In only to authorize uploading to the user's own channel. Analysis runs on the device; the video is never sent to our server. The server sees only the account, the subscription and a random id per match counted toward the free limit.
 
@@ -108,9 +110,9 @@ Use these for both Beta App Review and App Review. Fill in the demo account firs
 >
 > Put your iPhone on a tripod behind the baseline and press record. After the match, tap the four corners of the singles court on a frame of the recording. While you play, Anya watches both players, recognises serves at either end, and spots when each point is over. Tap Stop and your highlight reel is ready in moments: every point, in order, without the walking, towel breaks and ball-collecting in between.
 >
-> • Records in 4K, with the full match kept alongside the reel
+> • Records in 4K or 1080p, with the full match kept alongside the reel
 > • Finds point starts from serves at both ends of the court, and point ends from how the players move
-> • No fiddling with the phone on the tripod: tap the court after the match, on a frame of the recording
+> • Tap the court before you start and the reel is ready seconds after Stop, or tap it after the match on a frame of the recording
 > • Interrupted by a call? The recording pauses safely and resumes where it left off
 > • Save to Photos, share, or upload to your own YouTube channel
 > • Private by design: the analysis runs on your iPhone, and your video never leaves it unless you send it somewhere.
