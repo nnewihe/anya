@@ -5,7 +5,9 @@ header and embedded in the packaged bundle (rally_app.spec reads it directly),
 so a tester's bug report can always be tied to the exact build they ran.
 """
 
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.3.0"
+# 0.3.0 — Settings (greeting, log out, delete account), and the rewritten
+#   anya2 detectors with the quirk fixes scored in docs/anya2/QUIRKS.md.
 # 0.2.1 — Sign in with Google works on Windows. A one-line platform bug, but it
 # locked every PC user out of the product they had just paid for.
 #   authstore.save() called os.fchmod to open the session file 0600 before
