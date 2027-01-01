@@ -12,7 +12,8 @@
     "serve": "npm run build && firebase emulators:start --only functions,firestore,auth",
     "deploy": "firebase deploy --only functions",
     "logs": "firebase functions:log",
-    "test": "tsc && node --test test/*.test.js"
+    "test": "tsc && node --test test/*.test.js",
+    "test:emulator": "tsc && firebase emulators:exec --only firestore,auth --project demo-anya \"node --test test/emulator/*.test.js\""
   },
   "dependencies": {
     "@apple/app-store-server-library": "^3.1.0",

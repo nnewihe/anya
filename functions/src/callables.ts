@@ -21,6 +21,7 @@ import {
 } from "./config";
 import { deadGrant, isEntitled, recomputeEntitlement, setGrant } from "./entitlement";
 import { freeMatchStatus } from "./grants";
+import { accountExists } from "./liveAccount";
 import { customerFor, stripe } from "./stripeClient";
 
 const opts = { region: REGION, secrets: [STRIPE_SECRET_KEY] };
@@ -30,6 +31,16 @@ export function requireUid(auth: { uid: string } | undefined): string {
     throw new HttpsError("unauthenticated", "Please sign in first.");
   }
   return auth.uid;
+}
+
+/** requireUid, and the account has not been deleted since the token was minted.
+ *  A token outlives its account by up to an hour (see liveAccount.ts). */
+export async function requireLiveUid(auth: { uid: string } | undefined): Promise<string> {
+  const uid = requireUid(auth);
+  if (!(await accountExists(uid))) {
+    throw new HttpsError("unauthenticated", "This account has been deleted.");
+  }
+  return uid;
 }
 
 export async function userDoc(uid: string) {
@@ -43,7 +54,7 @@ export async function userDoc(uid: string) {
  *  entitlement claim (see desktop/authworker.CheckoutPollWorker), which is why
  *  success_url can be an ordinary web page rather than a deep link. */
 export const createCheckoutSession = onCall(opts, async (request) => {
-  const uid = requireUid(request.auth);
+  const uid = await requireLiveUid(request.auth);
   const plan = request.data?.plan === "monthly" ? "monthly" : "annual";
   const email = request.auth!.token.email ?? "";
 
@@ -88,7 +99,7 @@ export const createCheckoutSession = onCall(opts, async (request) => {
 /** Stripe's own hosted billing portal: card changes, invoices, and
  *  cancel-at-period-end, none of which we have to build or maintain. */
 export const createPortalSession = onCall(opts, async (request) => {
-  const uid = requireUid(request.auth);
+  const uid = await requireLiveUid(request.auth);
   const user = await userDoc(uid);
   if (!user.stripeCustomerId) {
     throw new HttpsError("failed-precondition", "No subscription to manage yet.");
@@ -104,7 +115,7 @@ export const createPortalSession = onCall(opts, async (request) => {
 /** What the account screen shows. The claim says WHETHER you are entitled;
  *  this says when it renews and whether the refund button should appear. */
 export const getEntitlement = onCall({ region: REGION }, async (request) => {
-  const uid = requireUid(request.auth);
+  const uid = await requireLiveUid(request.auth);
   let user = await userDoc(uid);
 
   // Reconcile a document whose claim was never minted: a grandfathered
@@ -183,7 +194,7 @@ function refundEligibility(user: Record<string, any>) {
  *  the button when getEntitlement says so, but that is a courtesy — a client
  *  that calls this directly gets the same three checks. */
 export const cancelAndRefund = onCall(opts, async (request) => {
-  const uid = requireUid(request.auth);
+  const uid = await requireLiveUid(request.auth);
   const user = await userDoc(uid);
 
   const eligibility = refundEligibility(user);
@@ -245,7 +256,7 @@ export const cancelAndRefund = onCall(opts, async (request) => {
  *  that a copied session file still validates locally — this is the answer to
  *  that, and it is why it ships in the first release rather than later. */
 export const revokeSessions = onCall({ region: REGION }, async (request) => {
-  const uid = requireUid(request.auth);
+  const uid = await requireLiveUid(request.auth);
   await getAuth().revokeRefreshTokens(uid);
   logger.info("refresh tokens revoked", { uid });
   return { ok: true };

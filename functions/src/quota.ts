@@ -15,12 +15,12 @@ import { logger } from "firebase-functions";
 import { FREE_MATCH_PERIOD_DAYS, REGION } from "./config";
 import { isEntitled } from "./entitlement";
 import { decideQuota } from "./grants";
-import { requireUid } from "./callables";
+import { requireLiveUid } from "./callables";
 
 const PLATFORMS = new Set(["ios", "android", "desktop"]);
 
 export const claimMatch = onCall({ region: REGION }, async (request) => {
-  const uid = requireUid(request.auth);
+  const uid = await requireLiveUid(request.auth);
   const matchId = String(request.data?.matchId ?? "");
   const platform = String(request.data?.platform ?? "");
 

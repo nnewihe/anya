@@ -33,7 +33,7 @@ import {
 } from "./config";
 import { deadGrant, setGrant } from "./entitlement";
 import { Grant, maskEmail } from "./grants";
-import { requireUid, userDoc } from "./callables";
+import { requireLiveUid, userDoc } from "./callables";
 import { claimStoreEvent, releaseStoreEvent } from "./storeEvents";
 
 const BASE_PLANS: Record<string, "a" | "m"> = { annual: "a", monthly: "m" };
@@ -119,7 +119,7 @@ async function refreshPlay(uid: string, token: string): Promise<Grant> {
 /** Called by the Android app after a purchase, and on resume for any
  *  purchase it still holds. */
 export const verifyPlayPurchase = onCall({ region: REGION }, async (request) => {
-  const uid = requireUid(request.auth);
+  const uid = await requireLiveUid(request.auth);
   const token = String(request.data?.purchaseToken ?? "");
   if (!token || token.length > 4096) {
     throw new HttpsError("invalid-argument", "Expected a purchase token.");

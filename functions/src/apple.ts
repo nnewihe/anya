@@ -37,7 +37,7 @@ import {
 } from "./config";
 import { deadGrant, setGrant } from "./entitlement";
 import { Grant, maskEmail } from "./grants";
-import { requireUid, userDoc } from "./callables";
+import { requireLiveUid, userDoc } from "./callables";
 import { claimStoreEvent, releaseStoreEvent } from "./storeEvents";
 
 const PRODUCTS: Record<string, "a" | "m"> = {
@@ -162,7 +162,7 @@ async function refreshApple(uid: string, originalTransactionId: string, env: Env
 export const verifyAppleTransaction = onCall(
   { region: REGION, secrets: [APPLE_IAP_KEY] },
   async (request) => {
-    const uid = requireUid(request.auth);
+    const uid = await requireLiveUid(request.auth);
     const jws = String(request.data?.jws ?? "");
     if (!jws || jws.split(".").length !== 3) {
       throw new HttpsError("invalid-argument", "Expected a signed transaction.");

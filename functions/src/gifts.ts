@@ -35,7 +35,7 @@ import {
 import { setGrant } from "./entitlement";
 import { addMonths } from "./grants";
 import { displayGiftCode, giftCodeId, newGiftCode, normaliseGiftCode } from "./giftCode";
-import { requireUid, userDoc } from "./callables";
+import { requireLiveUid, userDoc } from "./callables";
 import { stripe } from "./stripeClient";
 
 const MONTHS = new Set([3, 12]);
@@ -316,7 +316,7 @@ export const sendScheduledGifts = onSchedule(
 export const redeemGiftCode = onCall(
   { region: REGION, secrets: [STRIPE_SECRET_KEY] },
   async (request) => {
-    const uid = requireUid(request.auth);
+    const uid = await requireLiveUid(request.auth);
     const canonical = normaliseGiftCode(String(request.data?.code ?? ""));
     if (!canonical) {
       throw new HttpsError("invalid-argument", "That doesn't look like an Anya gift code.");

@@ -31,7 +31,8 @@ import {
 } from "./config";
 import { deadGrant, planOf, setGrant, stripeGrant } from "./entitlement";
 import { fulfilGiftOrder, voidGiftForPayment } from "./gifts";
-import { stripe } from "./stripeClient";
+import { accountExists } from "./liveAccount";
+import { cancelSubscription, stripe } from "./stripeClient";
 
 /** Claim the event id, or report that someone already did.
  *  `create` fails if the document exists, which is exactly the atomic
@@ -214,6 +215,15 @@ async function handle(event: Stripe.Event): Promise<void> {
       const uid = session.client_reference_id
         ?? (await uidFor(null, session.customer as string | null));
       if (!uid || !session.subscription) return;
+      if (!(await accountExists(uid))) {
+        // Deleted with the checkout page still open, then paid. Nobody is left
+        // to use or cancel this subscription, so stop it from renewing.
+        await cancelSubscription(session.subscription as string);
+        logger.error("checkout completed for a deleted account; subscription cancelled, refund by hand", {
+          uid, subscription: session.subscription,
+        });
+        return;
+      }
 
       const sub = await stripe().subscriptions.retrieve(session.subscription as string);
 
@@ -259,6 +269,10 @@ async function handle(event: Stripe.Event): Promise<void> {
       const sub = await stripe().subscriptions.retrieve(invoice.subscription as string);
       const uid = await uidFor(sub, invoice.customer as string);
       if (!uid) return;
+      if (!(await accountExists(uid))) {
+        logger.info("stripe event for a deleted account ignored", { uid, type: event.type });
+        return;
+      }
 
       // The first invoice that actually took money anchors the refund window.
       // With a trial that is the invoice at trial end, not the $0 one at
@@ -281,7 +295,7 @@ async function handle(event: Stripe.Event): Promise<void> {
       // Record it so the account screen can say something useful.
       const invoice = event.data.object as Stripe.Invoice;
       const uid = await uidFor(null, invoice.customer as string);
-      if (uid) {
+      if (uid && (await accountExists(uid))) {
         await getFirestore().doc(`users/${uid}`).set(
           { paymentProblem: true, updatedAt: Math.floor(Date.now() / 1000) },
           { merge: true }

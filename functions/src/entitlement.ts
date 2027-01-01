@@ -17,6 +17,7 @@ import { DAY_SECONDS, ISSUER_SLACK_DAYS } from "./config";
 import {
   deriveEntitlement, Entitlement, Grant, grantKey, GrantSource, pruneGrants, withLegacyGrant,
 } from "./grants";
+import { accountExists, isUserNotFound } from "./liveAccount";
 
 export type { Entitlement } from "./grants";
 
@@ -61,6 +62,9 @@ export function planOf(priceId: string, annual: string, monthly: string): "a" | 
  *
  * `extra` is merged into the user document in the same transaction --
  * subscription detail, `trialUsedAt`, `lastEventCreated` and so on.
+ *
+ * A deleted account is left deleted: no document and no Auth user means this
+ * is late news about an account that is gone, and nothing is written.
  */
 export async function setGrant(
   uid: string,
@@ -75,6 +79,7 @@ export async function setGrant(
 
   const ent = await getFirestore().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
+    if (!snap.exists && !(await accountExists(uid))) return null;
     const data = snap.data() ?? {};
     const grants = withLegacyGrant(data.grants, data.entitlement);
     grants[key] = { ...grant, updatedAt: now };
@@ -96,6 +101,10 @@ export async function setGrant(
     return entitlement;
   });
 
+  if (!ent) {
+    logger.info("no such account; entitlement update ignored", { uid });
+    return { active: false, until: 0, source: "stripe" };
+  }
   await mintClaim(uid);
   return ent;
 }
@@ -107,6 +116,7 @@ export async function recomputeEntitlement(uid: string): Promise<Entitlement> {
   const ref = getFirestore().doc(`users/${uid}`);
   const ent = await getFirestore().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
+    if (!snap.exists && !(await accountExists(uid))) return null;
     const data = snap.data() ?? {};
     const grants = pruneGrants(withLegacyGrant(data.grants, data.entitlement), now);
     const { entitlement, plan } = deriveEntitlement(grants, now);
@@ -115,6 +125,10 @@ export async function recomputeEntitlement(uid: string): Promise<Entitlement> {
     else tx.set(ref, payload);
     return entitlement;
   });
+  if (!ent) {
+    logger.info("no such account; entitlement update ignored", { uid });
+    return { active: false, until: 0, source: "stripe" };
+  }
   await mintClaim(uid);
   return ent;
 }
@@ -141,8 +155,10 @@ export async function mintClaim(uid: string): Promise<void> {
   try {
     user = await getAuth().getUser(uid);
   } catch (err) {
-    // The account was deleted between the write and the mint. Nothing to do.
     logger.warn("mintClaim: no auth user", { uid, err: String(err) });
+    // Deleted between the write and the mint: the write brought the document
+    // back, so take it away again. Only on user-not-found, never on an outage.
+    if (isUserNotFound(err)) await ref.delete();
     return;
   }
   // Preserve claims we don't own: setCustomUserClaims replaces the object.

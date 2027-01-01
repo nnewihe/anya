@@ -54,3 +54,15 @@ export async function customerFor(
   });
   return created.id;
 }
+
+/** Cancel now. Already cancelled (or gone) counts as done, so a retry after a
+ *  half-finished deletion is not stuck on the step that already worked. */
+export async function cancelSubscription(id: string): Promise<void> {
+  try {
+    await stripe().subscriptions.cancel(id);
+  } catch (err) {
+    if ((err as { code?: string }).code === "resource_missing") return;
+    const sub = await stripe().subscriptions.retrieve(id);
+    if (sub.status !== "canceled") throw err;
+  }
+}
