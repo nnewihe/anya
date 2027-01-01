@@ -8,6 +8,24 @@ person using it. The engineering detail belongs in `version.py`'s comments.
 Newest first. Add a section here *before* running `release.sh`; it refuses to
 release a version it can't find a section for.
 
+## 0.3.0
+
+- **Anya now says hello.** When you're signed in, the home screen greets you
+  by your first name, or by your email address if your account has no name.
+
+- **Account is now Settings**, top-right. It has your plan, as before, plus
+  **Log out**.
+
+- **You can delete your account.** Settings has a **Delete account** button.
+  Deleting is final and can't be undone, so the app explains what goes and
+  asks you to type DELETE first. It cancels a subscription you bought on the
+  web; one bought in the App Store or Google Play has to be cancelled there.
+  Your videos and reels stay on your computer.
+
+- **Fewer clipped points.** Point starts are found more consistently on serves
+  from the near side, and each point now starts a little earlier, so the reel
+  keeps more of them whole. Reels come out slightly longer.
+
 ## 0.2.1
 
 - **Sign in with Google now works on Windows.** On a PC it failed every time
