@@ -2,3 +2,5 @@ xcuserdata/
 *.xcuserstate
 build/
 DerivedData/
+# Firebase client config: download from the Firebase console (see APP_STORE.md).
+AnyaTennis/Resources/GoogleService-Info.plist

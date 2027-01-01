@@ -8,10 +8,17 @@
 
 /* Begin PBXBuildFile section */
 		024005EDDF50F6FF4F3072C0 /* ReelExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12209BF467475B042C9D8C60 /* ReelExporter.swift */; };
+		094E1FA043787BDF42760D05 /* PurchaseFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB801685F67D235A4991F68 /* PurchaseFlowTests.swift */; };
 		1C3ABDBED68BF2FFE16B02B1 /* RecordedFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80FB1662876F38F1C5AC410A /* RecordedFrames.swift */; };
+		21DDE61500C8DC021FE6AB31 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 9B94497291137DB4B2AA773D /* FirebaseAuth */; };
 		2DEDEDD4F3FAEC37E565437C /* PoseModel.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 9324D25332D16E7994081A9A /* PoseModel.mlpackage */; };
+		305D44A983ED101660D139A1 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 18AFDBF14201B677E654077A /* FirebaseFunctions */; };
+		33BF0F399FEA09AAB69BD5AA /* StubBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9401EB905CD7C3E3F34FBAB /* StubBackend.swift */; };
+		355E6FD0D6A0624AE94B74B7 /* GraceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FF50F71432D886CBA194AB /* GraceTests.swift */; };
 		3A1078796CEDB12BD0D07516 /* Anya2Perception in Frameworks */ = {isa = PBXBuildFile; productRef = E2C825D4C82EEBD281EAECB0 /* Anya2Perception */; };
 		3C8C4932796133C8F9ED6937 /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69624E5C1D3AB1F9FA50B97B /* RecordView.swift */; };
+		3FE39985DF5484D7C0FE1674 /* AccountBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9077BE9BC82A46AA75282615 /* AccountBackend.swift */; };
+		3FE714CFD1DC652E05FA9294 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFC9F4C3EA6A20DE7CDE010E /* SignInView.swift */; };
 		42C732D86FA87D82F1C89D33 /* CameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B734F05EAD8E557E2E660E28 /* CameraSession.swift */; };
 		4F254144801E0794B762C7A4 /* ProxyRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56AE5F75FD39ECF287EDCD6 /* ProxyRecorder.swift */; };
 		5286A820BA0D750BD88F83A2 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8F500919A3053E68556AB6 /* HomeView.swift */; };
@@ -19,26 +26,42 @@
 		61A8E74F4F0F1F3CEB7CC831 /* MatchStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1FABC764EF7BFAB27FF4B72 /* MatchStore.swift */; };
 		6573A958F24EC5E91F9D6670 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FD6BE45D7BEDC17B3FE75C8 /* SetupView.swift */; };
 		76AFC344BC01FCF79D2E85E3 /* CourtTapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134B879545098E19A4C5A0E5 /* CourtTapView.swift */; };
+		78B8A8B3F53D935BD8BB16EE /* PaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88DDCCBA772E148FF7B930D9 /* PaywallView.swift */; };
 		8035B674BC6D5299CDDC701E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A03008560C924CA7B38F042C /* Assets.xcassets */; };
 		80416AE2F1B182DDD028C3C3 /* Anya2Engine in Frameworks */ = {isa = PBXBuildFile; productRef = FEB7C6CD54AA582B5A2D0B32 /* Anya2Engine */; };
 		99609078DB8BF5EDFB1822EC /* CalibrationFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB12216385564D1316AFE2D1 /* CalibrationFrame.swift */; };
+		9C57ED428356CF51889145BC /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3D8E122A0BC54F6817F6DC /* AuthService.swift */; };
 		9D380A1688F4D86680C39BA3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 46B8C811E9BEFEFCBBDA85F0 /* GoogleSignIn */; };
 		9EF4F2494A628AB069B66588 /* MatchDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6A34AC2FAF3330F5128784 /* MatchDetailView.swift */; };
 		A4E5921F4C3AAD76667DFE0E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0FE049A10218655B547F9540 /* PrivacyInfo.xcprivacy */; };
 		AA94398728B561A823CA6A73 /* AnalysisScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1DD78041645BB10B534FD12 /* AnalysisScheduler.swift */; };
 		ACBF1FBFE06B2B040C91B7EC /* YouTubeUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EBAD796CBCA3626B10CA416 /* YouTubeUploader.swift */; };
 		AE8E18DD47AECE60D04B40EA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEADD1588C76482678C28C7A /* Theme.swift */; };
+		B10AF557AAACA86BE8390EAE /* EntitlementService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D052DD4D7AC702956FE56D27 /* EntitlementService.swift */; };
 		B1D618BAB6E1B9827C656A4E /* MasterRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A47F3F1A782C2D1DBEE5BD /* MasterRecorder.swift */; };
+		BAC4BC6700F56C7D3D2B7065 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = D22CBBFC698DABDBC189F885 /* Store.swift */; };
 		BF47B72131D133381AF9C405 /* MatchManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DB2B5251C6026ECF2832646 /* MatchManifest.swift */; };
 		C2EFFFF1E3C83B2EC5F3E49C /* MatchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09BD757128CDEBFD41F4E855 /* MatchController.swift */; };
 		C8F13C0A8D752651444E9BDA /* FileReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21CA2E6846830BF1BFB7D36 /* FileReplay.swift */; };
 		DA0C9971906ED704372B10E0 /* AnyaTennisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AD5F216CA6C96C013532FB7 /* AnyaTennisApp.swift */; };
 		DBB51E99CF236268B844DC26 /* MatchListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62DA2E3C788CE8B56189F421 /* MatchListView.swift */; };
+		DC67EAC86F0DE736A4726869 /* Products.storekit in Resources */ = {isa = PBXBuildFile; fileRef = A9DF1A72EC6E589D4E371C27 /* Products.storekit */; };
+		E3512EE96F576EB75F52EC49 /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765636A6DF53090C5F16C7B9 /* AccountView.swift */; };
 		F3185DFA386E733CF51ABA6A /* FrameScaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BC5FED53429D6BE5851B57 /* FrameScaler.swift */; };
 		F57D474AD261648640FFD44B /* PhotosSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 791471E97A7CAB9788E5F42E /* PhotosSaver.swift */; };
 		F7EF635EA005A53121444131 /* CourtFinisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD17C9F3FDFB1DE4B71B43F /* CourtFinisher.swift */; };
 		FB61B332DDA7F1A54D62E0A6 /* FinishView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D157928254279C3D463D68C6 /* FinishView.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		155B6DB9CF155BB69566B7C0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 49C6E771194DE3BDAE4331AD /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 996F4F30673BF3A31F1D06BC;
+			remoteInfo = AnyaTennis;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		09BD757128CDEBFD41F4E855 /* MatchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchController.swift; sourceTree = "<group>"; };
@@ -50,18 +73,26 @@
 		167C76EC496D4A58C97487B0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2B8BE258F71D968A78551B90 /* AnyaTennis.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AnyaTennis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4AD5F216CA6C96C013532FB7 /* AnyaTennisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnyaTennisApp.swift; sourceTree = "<group>"; };
+		4DB801685F67D235A4991F68 /* PurchaseFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseFlowTests.swift; sourceTree = "<group>"; };
 		62DA2E3C788CE8B56189F421 /* MatchListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchListView.swift; sourceTree = "<group>"; };
 		69624E5C1D3AB1F9FA50B97B /* RecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordView.swift; sourceTree = "<group>"; };
 		6D6A34AC2FAF3330F5128784 /* MatchDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchDetailView.swift; sourceTree = "<group>"; };
 		6EBAD796CBCA3626B10CA416 /* YouTubeUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeUploader.swift; sourceTree = "<group>"; };
 		6FD6BE45D7BEDC17B3FE75C8 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		765636A6DF53090C5F16C7B9 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
 		791471E97A7CAB9788E5F42E /* PhotosSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosSaver.swift; sourceTree = "<group>"; };
 		80FB1662876F38F1C5AC410A /* RecordedFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedFrames.swift; sourceTree = "<group>"; };
+		84803D21C9B255DD2E3A3EE8 /* AnyaTennis.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AnyaTennis.entitlements; sourceTree = "<group>"; };
+		88DDCCBA772E148FF7B930D9 /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
+		9077BE9BC82A46AA75282615 /* AccountBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountBackend.swift; sourceTree = "<group>"; };
 		9324D25332D16E7994081A9A /* PoseModel.mlpackage */ = {isa = PBXFileReference; path = PoseModel.mlpackage; sourceTree = "<group>"; };
+		9D974C62BC331301A687BA0D /* AnyaTennisTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AnyaTennisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A03008560C924CA7B38F042C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1DD78041645BB10B534FD12 /* AnalysisScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisScheduler.swift; sourceTree = "<group>"; };
 		A21CA2E6846830BF1BFB7D36 /* FileReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileReplay.swift; sourceTree = "<group>"; };
 		A2A47F3F1A782C2D1DBEE5BD /* MasterRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterRecorder.swift; sourceTree = "<group>"; };
+		A9DF1A72EC6E589D4E371C27 /* Products.storekit */ = {isa = PBXFileReference; path = Products.storekit; sourceTree = "<group>"; };
+		AA3D8E122A0BC54F6817F6DC /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
 		AEADD1588C76482678C28C7A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		B0E77552294D4540A182C382 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
 		B734F05EAD8E557E2E660E28 /* CameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSession.swift; sourceTree = "<group>"; };
@@ -69,9 +100,14 @@
 		BB12216385564D1316AFE2D1 /* CalibrationFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibrationFrame.swift; sourceTree = "<group>"; };
 		C1FABC764EF7BFAB27FF4B72 /* MatchStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchStore.swift; sourceTree = "<group>"; };
 		C56AE5F75FD39ECF287EDCD6 /* ProxyRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProxyRecorder.swift; sourceTree = "<group>"; };
+		CFC9F4C3EA6A20DE7CDE010E /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		D052DD4D7AC702956FE56D27 /* EntitlementService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntitlementService.swift; sourceTree = "<group>"; };
 		D157928254279C3D463D68C6 /* FinishView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinishView.swift; sourceTree = "<group>"; };
+		D22CBBFC698DABDBC189F885 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		D3FF50F71432D886CBA194AB /* GraceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraceTests.swift; sourceTree = "<group>"; };
 		EDD17C9F3FDFB1DE4B71B43F /* CourtFinisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtFinisher.swift; sourceTree = "<group>"; };
 		F0BC5FED53429D6BE5851B57 /* FrameScaler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameScaler.swift; sourceTree = "<group>"; };
+		F9401EB905CD7C3E3F34FBAB /* StubBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubBackend.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -82,6 +118,8 @@
 				80416AE2F1B182DDD028C3C3 /* Anya2Engine in Frameworks */,
 				3A1078796CEDB12BD0D07516 /* Anya2Perception in Frameworks */,
 				9D380A1688F4D86680C39BA3 /* GoogleSignIn in Frameworks */,
+				21DDE61500C8DC021FE6AB31 /* FirebaseAuth in Frameworks */,
+				305D44A983ED101660D139A1 /* FirebaseFunctions in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -122,6 +160,31 @@
 			path = Screens;
 			sourceTree = "<group>";
 		};
+		1348B85F71FE8FD807A3354C /* AnyaTennisTests */ = {
+			isa = PBXGroup;
+			children = (
+				D3FF50F71432D886CBA194AB /* GraceTests.swift */,
+				4DB801685F67D235A4991F68 /* PurchaseFlowTests.swift */,
+			);
+			path = AnyaTennisTests;
+			sourceTree = "<group>";
+		};
+		3DCB9664D05C02DEE9B1830E /* Account */ = {
+			isa = PBXGroup;
+			children = (
+				9077BE9BC82A46AA75282615 /* AccountBackend.swift */,
+				765636A6DF53090C5F16C7B9 /* AccountView.swift */,
+				AA3D8E122A0BC54F6817F6DC /* AuthService.swift */,
+				D052DD4D7AC702956FE56D27 /* EntitlementService.swift */,
+				88DDCCBA772E148FF7B930D9 /* PaywallView.swift */,
+				A9DF1A72EC6E589D4E371C27 /* Products.storekit */,
+				CFC9F4C3EA6A20DE7CDE010E /* SignInView.swift */,
+				D22CBBFC698DABDBC189F885 /* Store.swift */,
+				F9401EB905CD7C3E3F34FBAB /* StubBackend.swift */,
+			);
+			path = Account;
+			sourceTree = "<group>";
+		};
 		6FFBFE3D81D3920821E4BB2F /* Output */ = {
 			isa = PBXGroup;
 			children = (
@@ -155,6 +218,7 @@
 			isa = PBXGroup;
 			children = (
 				C17A9C35191A3780BC88DE63 /* AnyaTennis */,
+				1348B85F71FE8FD807A3354C /* AnyaTennisTests */,
 				75CC928B00B44E488667C576 /* Packages */,
 				D1387FA9B64B4C474987739D /* Products */,
 			);
@@ -175,7 +239,9 @@
 		C17A9C35191A3780BC88DE63 /* AnyaTennis */ = {
 			isa = PBXGroup;
 			children = (
+				84803D21C9B255DD2E3A3EE8 /* AnyaTennis.entitlements */,
 				167C76EC496D4A58C97487B0 /* Info.plist */,
+				3DCB9664D05C02DEE9B1830E /* Account */,
 				08732DF2BAEE01D6865786AA /* Analysis */,
 				01BD6D13B54E47A6B1CA2C60 /* App */,
 				A4D9085753FF4EF123499820 /* Capture */,
@@ -191,6 +257,7 @@
 			isa = PBXGroup;
 			children = (
 				2B8BE258F71D968A78551B90 /* AnyaTennis.app */,
+				9D974C62BC331301A687BA0D /* AnyaTennisTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -208,6 +275,25 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		8DA5A4AE1C9C9B0A8BD7EC2C /* AnyaTennisTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 752CFDBB58B55815631305E0 /* Build configuration list for PBXNativeTarget "AnyaTennisTests" */;
+			buildPhases = (
+				38511C5A5418ED36FC72CD24 /* Sources */,
+				8592A0EA243DDF4CB813774C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DAC72BBDAFF841508F3FC0E2 /* PBXTargetDependency */,
+			);
+			name = AnyaTennisTests;
+			packageProductDependencies = (
+			);
+			productName = AnyaTennisTests;
+			productReference = 9D974C62BC331301A687BA0D /* AnyaTennisTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		996F4F30673BF3A31F1D06BC /* AnyaTennis */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 32AAEA6478B9EC4D7CBAB5C0 /* Build configuration list for PBXNativeTarget "AnyaTennis" */;
@@ -215,6 +301,7 @@
 				6B2073B209B4E2BAB488300E /* Sources */,
 				5769C59559D88AC0C12A1B88 /* Resources */,
 				225D86AC9EAF04AB10460EFF /* Frameworks */,
+				F3AA7612F565D5D26A7FCD30 /* Firebase config (GoogleService-Info.plist) */,
 			);
 			buildRules = (
 			);
@@ -225,6 +312,8 @@
 				FEB7C6CD54AA582B5A2D0B32 /* Anya2Engine */,
 				E2C825D4C82EEBD281EAECB0 /* Anya2Perception */,
 				46B8C811E9BEFEFCBBDA85F0 /* GoogleSignIn */,
+				9B94497291137DB4B2AA773D /* FirebaseAuth */,
+				18AFDBF14201B677E654077A /* FirebaseFunctions */,
 			);
 			productName = AnyaTennis;
 			productReference = 2B8BE258F71D968A78551B90 /* AnyaTennis.app */;
@@ -239,6 +328,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					8DA5A4AE1C9C9B0A8BD7EC2C = {
+						DevelopmentTeam = 696S9GCN96;
+						ProvisioningStyle = Automatic;
+					};
 					996F4F30673BF3A31F1D06BC = {
 						DevelopmentTeam = 696S9GCN96;
 						ProvisioningStyle = Automatic;
@@ -255,6 +348,7 @@
 			mainGroup = 7E55D8B4D6D3E6E21A45135A;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				D6B38D767A5FA7284FF649A5 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				866DDBC728558C32F3AE6E2E /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 				256CB2D29A3CAD1747617F12 /* XCLocalSwiftPackageReference "Packages/Anya2Engine" */,
 			);
@@ -264,6 +358,7 @@
 			projectRoot = "";
 			targets = (
 				996F4F30673BF3A31F1D06BC /* AnyaTennis */,
+				8DA5A4AE1C9C9B0A8BD7EC2C /* AnyaTennisTests */,
 			);
 		};
 /* End PBXProject section */
@@ -278,20 +373,63 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8592A0EA243DDF4CB813774C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DC67EAC86F0DE736A4726869 /* Products.storekit in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		F3AA7612F565D5D26A7FCD30 /* Firebase config (GoogleService-Info.plist) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Firebase config (GoogleService-Info.plist)";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/tools/firebase_config.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
+		38511C5A5418ED36FC72CD24 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				355E6FD0D6A0624AE94B74B7 /* GraceTests.swift in Sources */,
+				094E1FA043787BDF42760D05 /* PurchaseFlowTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6B2073B209B4E2BAB488300E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3FE39985DF5484D7C0FE1674 /* AccountBackend.swift in Sources */,
+				E3512EE96F576EB75F52EC49 /* AccountView.swift in Sources */,
 				AA94398728B561A823CA6A73 /* AnalysisScheduler.swift in Sources */,
 				DA0C9971906ED704372B10E0 /* AnyaTennisApp.swift in Sources */,
+				9C57ED428356CF51889145BC /* AuthService.swift in Sources */,
 				99609078DB8BF5EDFB1822EC /* CalibrationFrame.swift in Sources */,
 				583FBD1876F1ECF500ACE5F0 /* CameraPreview.swift in Sources */,
 				42C732D86FA87D82F1C89D33 /* CameraSession.swift in Sources */,
 				F7EF635EA005A53121444131 /* CourtFinisher.swift in Sources */,
 				76AFC344BC01FCF79D2E85E3 /* CourtTapView.swift in Sources */,
+				B10AF557AAACA86BE8390EAE /* EntitlementService.swift in Sources */,
 				C8F13C0A8D752651444E9BDA /* FileReplay.swift in Sources */,
 				FB61B332DDA7F1A54D62E0A6 /* FinishView.swift in Sources */,
 				F3185DFA386E733CF51ABA6A /* FrameScaler.swift in Sources */,
@@ -302,6 +440,7 @@
 				DBB51E99CF236268B844DC26 /* MatchListView.swift in Sources */,
 				BF47B72131D133381AF9C405 /* MatchManifest.swift in Sources */,
 				61A8E74F4F0F1F3CEB7CC831 /* MatchStore.swift in Sources */,
+				78B8A8B3F53D935BD8BB16EE /* PaywallView.swift in Sources */,
 				F57D474AD261648640FFD44B /* PhotosSaver.swift in Sources */,
 				2DEDEDD4F3FAEC37E565437C /* PoseModel.mlpackage in Sources */,
 				4F254144801E0794B762C7A4 /* ProxyRecorder.swift in Sources */,
@@ -309,6 +448,9 @@
 				1C3ABDBED68BF2FFE16B02B1 /* RecordedFrames.swift in Sources */,
 				024005EDDF50F6FF4F3072C0 /* ReelExporter.swift in Sources */,
 				6573A958F24EC5E91F9D6670 /* SetupView.swift in Sources */,
+				3FE714CFD1DC652E05FA9294 /* SignInView.swift in Sources */,
+				BAC4BC6700F56C7D3D2B7065 /* Store.swift in Sources */,
+				33BF0F399FEA09AAB69BD5AA /* StubBackend.swift in Sources */,
 				AE8E18DD47AECE60D04B40EA /* Theme.swift in Sources */,
 				ACBF1FBFE06B2B040C91B7EC /* YouTubeUploader.swift in Sources */,
 			);
@@ -316,15 +458,24 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		DAC72BBDAFF841508F3FC0E2 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 996F4F30673BF3A31F1D06BC /* AnyaTennis */;
+			targetProxy = 155B6DB9CF155BB69566B7C0 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
 		2F887E24A2578391B06600FE /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = AnyaTennis/AnyaTennis.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 696S9GCN96;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = AnyaTennis/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -456,14 +607,55 @@
 			};
 			name = Debug;
 		};
+		62D2537EEDE2F6036B7DE714 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 696S9GCN96;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.build2launch.anyatennis.tests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AnyaTennis.app/AnyaTennis";
+			};
+			name = Debug;
+		};
+		6ECF8405360EC21FE6FEAC85 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 696S9GCN96;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.build2launch.anyatennis.tests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AnyaTennis.app/AnyaTennis";
+			};
+			name = Release;
+		};
 		D0484F7B3B7B0A9ECC617DDE /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = AnyaTennis/AnyaTennis.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 696S9GCN96;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = AnyaTennis/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -484,6 +676,15 @@
 			buildConfigurations = (
 				D0484F7B3B7B0A9ECC617DDE /* Debug */,
 				2F887E24A2578391B06600FE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		752CFDBB58B55815631305E0 /* Build configuration list for PBXNativeTarget "AnyaTennisTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				62D2537EEDE2F6036B7DE714 /* Debug */,
+				6ECF8405360EC21FE6FEAC85 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -515,13 +716,31 @@
 				minimumVersion = 8.0.0;
 			};
 		};
+		D6B38D767A5FA7284FF649A5 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		18AFDBF14201B677E654077A /* FirebaseFunctions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D6B38D767A5FA7284FF649A5 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFunctions;
+		};
 		46B8C811E9BEFEFCBBDA85F0 /* GoogleSignIn */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 866DDBC728558C32F3AE6E2E /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
 			productName = GoogleSignIn;
+		};
+		9B94497291137DB4B2AA773D /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D6B38D767A5FA7284FF649A5 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
 		};
 		E2C825D4C82EEBD281EAECB0 /* Anya2Perception */ = {
 			isa = XCSwiftPackageProductDependency;
