@@ -132,12 +132,23 @@ async function main() {
     const days = Number(daysRaw ?? 365);
     const user = await auth.getUserByEmail(email);
     const until = Math.floor(Date.now() / 1000) + days * DAY;
-    await db.doc(`users/${user.uid}`).set(
-      { entitlement: { active: true, until, source: "comp" },
+    // A comp is one grant among possibly several (a store subscription, a
+    // gift): write it as grants.comp and let the server derive the account's
+    // entitlement (src/entitlement.ts). pendingClaim makes the next
+    // getEntitlement call recompute; the claim below unlocks right away and
+    // never shortens an existing longer one.
+    const ref = db.doc(`users/${user.uid}`);
+    const prev = (await ref.get()).data() ?? {};
+    const keepUntil = prev.entitlement?.active ? Math.max(prev.entitlement.until, until) : until;
+    await ref.set(
+      { grants: { comp: { active: true, until, plan: null, ref: null, updatedAt: Math.floor(Date.now() / 1000) } },
+        entitlement: { active: true, until: keepUntil,
+          source: keepUntil === until ? "comp" : prev.entitlement.source },
+        pendingClaim: true,
         updatedAt: Math.floor(Date.now() / 1000) },
       { merge: true });
     await auth.setCustomUserClaims(user.uid, {
-      ...(user.customClaims ?? {}), ent: 1, entExp: until });
+      ...(user.customClaims ?? {}), ent: 1, entExp: keepUntil });
     console.log(`comped ${email} (${user.uid}) for ${days} days`);
     console.log("They must relaunch, or sign out and back in, to pick up the claim.");
     return;

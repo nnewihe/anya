@@ -40,8 +40,18 @@ export const onUserCreated = beforeUserCreated({ region: REGION }, async (event)
     firstPaymentAt: null,
   };
 
+  // An address that deleted an account before keeps what it already used:
+  // deleting and re-creating must not mint a second trial, free match or
+  // refund. (account.ts writes the tombstone.)
+  const tomb = (await getFirestore().doc(`deletedAccounts/${emailHash(email)}`).get()).data();
+  const carried = tomb ? {
+    ...(tomb.trialUsedAt ? { trialUsedAt: tomb.trialUsedAt } : {}),
+    ...(tomb.refundUsed ? { refundUsed: true } : {}),
+    ...(tomb.freeMatch ? { freeMatch: tomb.freeMatch } : {}),
+  } : {};
+
   if (!hit.exists) {
-    await getFirestore().doc(`users/${uid}`).set(base, { merge: true });
+    await getFirestore().doc(`users/${uid}`).set({ ...base, ...carried }, { merge: true });
     return;
   }
 
@@ -53,6 +63,8 @@ export const onUserCreated = beforeUserCreated({ region: REGION }, async (event)
   await getFirestore().doc(`users/${uid}`).set(
     {
       ...base,
+      ...carried,
+      grants: { grandfathered: { active: true, until: now + 365 * DAY_SECONDS, plan: null, ref: null } },
       entitlement: { active: true, until: now + 365 * DAY_SECONDS, source: "grandfathered" },
       pendingClaim: true,
     },
