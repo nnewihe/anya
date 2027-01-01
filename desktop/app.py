@@ -58,6 +58,7 @@ from version import APP_VERSION
 # HighlightReelTab and ScoreboardTab are deliberately NOT imported here -- see
 # the module docstring and _show_app(). Everything below is cheap: no torch, no
 # ultralytics, nothing that touches a model file.
+import auth
 import authworker
 from account_dialog import AccountDialog
 from entitlement import EntState
@@ -152,8 +153,16 @@ class RallyDetectorApp(QMainWindow):
         worker.finished.connect(self._clear_ent_worker)
         return worker
 
-    def _on_entitlement(self, result, session):
+    def _set_session(self, session):
+        """Who is signed in, and the two things in the header that show it."""
         self._session = session
+        signed_in = session is not None
+        self._greeting.setText(auth.greeting(session) if signed_in else "")
+        self._greeting.setVisible(signed_in)
+        self._settings_btn.setVisible(signed_in)
+
+    def _on_entitlement(self, result, session):
+        self._set_session(session)
         logging.getLogger("anya_tennis").info(
             "entitlement at launch: %s (%s)", result.state.value, result.reason)
         if result.state.allows_app:
@@ -174,10 +183,9 @@ class RallyDetectorApp(QMainWindow):
     def _show_gate(self, result, session):
         self._gate.apply_state(result, session)
         self._stack.setCurrentWidget(self._gate)
-        self._account_btn.setVisible(session is not None)
 
     def _on_gate_entitled(self, result, session):
-        self._session = session
+        self._set_session(session)
         self._show_app()
 
     def _show_app(self):
@@ -197,8 +205,6 @@ class RallyDetectorApp(QMainWindow):
         PyInstaller still finds them all despite the import being invisible to
         static analysis. Do not remove those entries.
         """
-        self._account_btn.setVisible(self._session is not None)
-
         if self._app_page is not None:
             self._stack.setCurrentWidget(self._app_page)
             return
@@ -243,13 +249,13 @@ class RallyDetectorApp(QMainWindow):
         self._stack.addWidget(tabs)
         self._stack.setCurrentWidget(tabs)
 
-    def _open_account(self):
+    def _open_settings(self):
         if self._session is None:
             return
         dialog = AccountDialog(self._session, self)
         dialog.exec()
         if dialog.signed_out:
-            self._session = None
+            self._set_session(None)
             self._show_gate(_FakeResult(EntState.SIGNED_OUT), None)
 
     # ── UI construction ────────────────────────────────────────────────────
@@ -297,6 +303,7 @@ class RallyDetectorApp(QMainWindow):
 
         self._gate = GateScreen()
         self._gate.entitled.connect(self._on_gate_entitled)
+        self._gate.session_changed.connect(self._set_session)
         self._stack.addWidget(self._gate)
 
         self._loading = QLabel("Starting up…")
@@ -397,6 +404,14 @@ class RallyDetectorApp(QMainWindow):
         tagline_col = QVBoxLayout()
         tagline_col.setSpacing(2)
 
+        # "Hi, Sam". Hidden until someone is signed in. Plain text: a name is
+        # whatever its owner typed, and QLabel would otherwise render markup.
+        self._greeting = QLabel("")
+        self._greeting.setTextFormat(Qt.TextFormat.PlainText)
+        self._greeting.setStyleSheet(f"color: {WHITE}; font-size: 22px; font-weight: 700;")
+        self._greeting.setVisible(False)
+        tagline_col.addWidget(self._greeting)
+
         tagline = QLabel("Watch your matches in minutes not hours.")
         tagline.setStyleSheet(f"color: {TEXT_DIM}; font-size: 18px;")
         tagline_col.addWidget(tagline)
@@ -413,15 +428,15 @@ class RallyDetectorApp(QMainWindow):
         row.addStretch()
 
         # Only meaningful once there is an account to open, so it is built
-        # hidden and revealed by _show_app/_show_gate — same in-place pattern
+        # hidden and revealed by _set_session — same in-place pattern
         # as the update banner.
-        self._account_btn = QPushButton("ACCOUNT")
-        self._account_btn.setStyleSheet(ghost_btn_css())
-        self._account_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._account_btn.setToolTip("Your plan, billing, and sign out")
-        self._account_btn.setVisible(False)
-        self._account_btn.clicked.connect(self._open_account)
-        row.addWidget(self._account_btn, 0, Qt.AlignmentFlag.AlignBottom)
+        self._settings_btn = QPushButton("SETTINGS")
+        self._settings_btn.setStyleSheet(ghost_btn_css())
+        self._settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._settings_btn.setToolTip("Your plan, log out, and delete account")
+        self._settings_btn.setVisible(False)
+        self._settings_btn.clicked.connect(self._open_settings)
+        row.addWidget(self._settings_btn, 0, Qt.AlignmentFlag.AlignBottom)
 
         # Build marker — the title bar isn't always visible (e.g. a maximized
         # window on some Linux WMs), so testers need a version they can see and

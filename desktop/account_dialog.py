@@ -1,5 +1,5 @@
 """
-account_dialog.py — the signed-in account: plan, renewal, refund, sign out.
+account_dialog.py — Settings: plan, renewal, refund, log out, delete account.
 
 Everything money-related that is not the gate. Deliberately a small dialog
 rather than a third tab: it is somewhere you go once a year, and a tab would
@@ -12,18 +12,26 @@ Stripe has no opinion about: the one-time 14-day full refund.
 That button appears only when the server says it should. The server checks the
 same conditions again when it is pressed — hiding it is a courtesy to the user,
 not the enforcement. See functions/src/callables.ts.
+
+Deleting the account is final, so it is asked twice: the dialog says what goes
+and what stays, and its button does nothing until DELETE is typed.
 """
 
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout,
+    QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QVBoxLayout,
 )
 
+import auth
 import authstore
 import authworker
 import firebase_config as cfg
-from theme import SURFACE, TEXT_DIM, WHITE, YELLOW, danger_btn_css, ghost_btn_css
+from theme import (
+    OUTLINE, SURFACE, TEXT_DIM, WHITE, YELLOW, danger_btn_css, ghost_btn_css,
+    line_edit_css, primary_btn_css,
+)
 
 
 def _date(unix_seconds):
@@ -40,6 +48,79 @@ _SOURCE_NAMES = {
 }
 
 
+_STORE_NOTES = {
+    "apple": ("Your App Store subscription is still active. Cancel it on your iPhone, in "
+              "Settings › your name › Subscriptions, so you aren't charged again."),
+    "google": ("Your Google Play subscription is still active. Cancel it in the Play "
+               "Store, under Payments & subscriptions, so you aren't charged again."),
+}
+
+CONFIRM_WORD = "DELETE"
+
+# The main window's blanket `QWidget { background }` rule reaches the labels in
+# here too, and would paint a black box behind each one.
+_DIALOG_CSS = f"QDialog {{ background: {SURFACE}; }} QLabel {{ background: transparent; }}"
+
+
+class DeleteAccountDialog(QDialog):
+    """The last warning. exec() is Accepted only once DELETE has been typed."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Delete account")
+        self.setFixedWidth(460)
+        self.setStyleSheet(_DIALOG_CSS)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(12)
+
+        def text(words, css):
+            label = QLabel(words)
+            label.setWordWrap(True)
+            label.setStyleSheet(f"color: {WHITE}; {css}")
+            lay.addWidget(label)
+            # A fixed-width dialog sizes itself from one-line hints and then
+            # clips wrapped text, so give each label the height it needs.
+            label.ensurePolished()
+            label.setMinimumHeight(label.heightForWidth(self.width() - 48))
+
+        text("Delete your account?", "font-size: 17px; font-weight: 700;")
+        text("This is final and can't be undone.", "font-size: 13px; font-weight: 700;")
+        text("Your account is deleted from our server. A subscription bought on this "
+             "computer ends right away, without an automatic refund. One bought on a "
+             "phone has to be cancelled in the App Store or Google Play.\n\n"
+             "The videos and reels on this computer stay.", "font-size: 13px;")
+        text("Are you sure you want to delete your account? "
+             f"Type {CONFIRM_WORD} to confirm.", "font-size: 13px; font-weight: 700;")
+
+        self._typed = QLineEdit()
+        self._typed.setPlaceholderText(CONFIRM_WORD)
+        self._typed.setStyleSheet(line_edit_css())
+        self._typed.textChanged.connect(self._on_typed)
+        lay.addWidget(self._typed)
+
+        row = QHBoxLayout()
+        row.addStretch()
+        # Default, so Return and Escape both keep the account.
+        keep = QPushButton("KEEP MY ACCOUNT")
+        keep.setStyleSheet(primary_btn_css())
+        keep.setDefault(True)
+        keep.clicked.connect(self.reject)
+        self._delete_btn = QPushButton("DELETE FOREVER")
+        self._delete_btn.setStyleSheet(danger_btn_css())
+        self._delete_btn.setAutoDefault(False)
+        self._delete_btn.setEnabled(False)
+        self._delete_btn.clicked.connect(self.accept)
+        for btn, width in ((keep, 180), (self._delete_btn, 160)):
+            btn.setFixedSize(width, 38)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.addWidget(btn)
+        lay.addLayout(row)
+
+    def _on_typed(self, text):
+        self._delete_btn.setEnabled(text.strip().upper() == CONFIRM_WORD)
+
+
 class AccountDialog(QDialog):
     """`signed_out` is checked by the caller after exec() to know whether to
     drop back to the gate."""
@@ -49,8 +130,9 @@ class AccountDialog(QDialog):
         self._session = session
         self._worker = None
         self.signed_out = False
+        self._deleting = False
 
-        self.setWindowTitle("Anya Tennis — Account")
+        self.setWindowTitle("Anya Tennis — Settings")
         self.setMinimumWidth(430)
         self._setup_ui()
         self._load()
@@ -60,9 +142,17 @@ class AccountDialog(QDialog):
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(10)
 
-        email = QLabel(self._session.email or "Signed in")
-        email.setStyleSheet(f"color: {WHITE}; font-size: 15px; font-weight: 700;")
-        lay.addWidget(email)
+        name = auth.display_name(self._session)
+        email = self._session.email
+        who = QLabel(name or email or "Signed in")
+        who.setTextFormat(Qt.TextFormat.PlainText)   # a name could hold markup
+        who.setStyleSheet(f"color: {WHITE}; font-size: 15px; font-weight: 700;")
+        lay.addWidget(who)
+        if name and email:
+            address = QLabel(email)
+            address.setTextFormat(Qt.TextFormat.PlainText)
+            address.setStyleSheet(f"color: {TEXT_DIM}; font-size: 12px;")
+            lay.addWidget(address)
 
         self._plan = QLabel("Loading your subscription…")
         self._plan.setWordWrap(True)
@@ -101,17 +191,17 @@ class AccountDialog(QDialog):
         lay.addSpacing(6)
 
         row = QHBoxLayout()
-        signout = QPushButton("SIGN OUT")
+        signout = QPushButton("LOG OUT")
         signout.setStyleSheet(ghost_btn_css())
         signout.setCursor(Qt.CursorShape.PointingHandCursor)
         signout.clicked.connect(self._sign_out)
         row.addWidget(signout)
 
-        everywhere = QPushButton("SIGN OUT EVERYWHERE")
+        everywhere = QPushButton("LOG OUT EVERYWHERE")
         everywhere.setStyleSheet(ghost_btn_css())
         everywhere.setCursor(Qt.CursorShape.PointingHandCursor)
         everywhere.setToolTip(
-            "Signs you out on every computer. Use this if you think someone "
+            "Logs you out on every device. Use this if you think someone "
             "else has access to your account.")
         everywhere.clicked.connect(self._sign_out_everywhere)
         row.addWidget(everywhere)
@@ -124,12 +214,30 @@ class AccountDialog(QDialog):
         row.addWidget(close)
         lay.addLayout(row)
 
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {OUTLINE}; border: none;")
+        lay.addSpacing(6)
+        lay.addWidget(line)
+        lay.addSpacing(6)
+
+        delete = QPushButton("DELETE ACCOUNT")
+        delete.setStyleSheet(danger_btn_css())
+        delete.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete.setFixedSize(160, 36)
+        delete.setAutoDefault(False)
+        delete.clicked.connect(self._delete_account)
+        lay.addWidget(delete)
+
+        self._buttons = (self._portal_btn, self._refund_btn, signout,
+                         everywhere, close, delete)
+
         self._status = QLabel("")
         self._status.setWordWrap(True)
         self._status.setStyleSheet(f"color: {TEXT_DIM}; font-size: 11px;")
         lay.addWidget(self._status)
 
-        self.setStyleSheet(f"QDialog {{ background: {SURFACE}; }}")
+        self.setStyleSheet(_DIALOG_CSS)
 
     # ── Loading ────────────────────────────────────────────────────────────
 
@@ -143,7 +251,11 @@ class AccountDialog(QDialog):
         plan = info.get("plan")
         until = (info.get("entitlement") or {}).get("until")
 
-        if source in _SOURCE_NAMES:
+        if not plan and not info.get("status") and not (info.get("entitlement") or {}).get("active"):
+            # Signed in but never subscribed: reachable from the pricing screen.
+            self._plan.setText("No subscription.")
+            self._portal_btn.setVisible(False)
+        elif source in _SOURCE_NAMES:
             # A grandfathered or comped account has no Stripe subscription, so
             # "Manage subscription" would open a portal with nothing in it.
             self._plan.setText(f"{_SOURCE_NAMES[source]} · through {_date(until)}")
@@ -234,11 +346,43 @@ class AccountDialog(QDialog):
         self._finish_sign_out()
 
     def _sign_out_everywhere(self):
-        self._status.setText("Signing out everywhere…")
+        self._status.setText("Logging out everywhere…")
         self._worker = authworker.revoke_sessions(
             self, self._session,
             lambda _r: self._finish_sign_out(), self._on_action_failed)
         self._worker.finished.connect(self._release_worker)
+
+    def _delete_account(self):
+        if DeleteAccountDialog(self).exec() != QDialog.DialogCode.Accepted:
+            return
+        self._set_deleting(True)
+        self._status.setText("Deleting your account…")
+        self._worker = authworker.delete_account(
+            self, self._session, self._on_deleted, self._on_delete_failed)
+        self._worker.finished.connect(self._release_worker)
+
+    def _set_deleting(self, on):
+        self._deleting = on
+        for btn in self._buttons:
+            btn.setEnabled(not on)
+
+    def reject(self):
+        # Escape and the title-bar button. Closing mid-deletion would leave the
+        # app signed into an account that is about to stop existing.
+        if not self._deleting:
+            super().reject()
+
+    def _on_deleted(self, result):
+        self._set_deleting(False)
+        words = "Your Anya account has been deleted."
+        note = _STORE_NOTES.get((result or {}).get("storeSubscription"))
+        QMessageBox.information(
+            self, "Account deleted", f"{words}\n\n{note}" if note else words)
+        self._finish_sign_out()
+
+    def _on_delete_failed(self, message):
+        self._set_deleting(False)
+        self._status.setText(f"Your account was not deleted. {message}")
 
     def _finish_sign_out(self):
         authstore.clear()

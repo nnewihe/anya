@@ -74,6 +74,13 @@ SUCCESS_URL=http://127.0.0.1:5000/paid.html
 CANCEL_URL=http://127.0.0.1:5000/cancelled.html
 STRIPE_SECRET_KEY=sk_test_emulator_not_a_real_key
 STRIPE_WEBHOOK_SECRET=whsec_spike_secret
+APPLE_APP_ID=0
+APPLE_IAP_KEY=not_a_real_apple_iap_key
+APPLE_KEY_ID=not_a_real_apple_key_id
+APPLE_ISSUER_ID=not_a_real_apple_issuer_id
+PRICE_GIFT_3=not_a_real_price_gift_3
+PRICE_GIFT_12=not_a_real_price_gift_12
+SITE_URL=not_a_real_site_url
 ENVEOF
     echo "==> wrote $ENV_FILE (fake defaults, gitignored)"
 fi

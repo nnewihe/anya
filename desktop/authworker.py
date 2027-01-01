@@ -453,3 +453,8 @@ def cancel_and_refund(parent, session, on_done, on_failed):
 def revoke_sessions(parent, session, on_done, on_failed):
     return _start(AccountWorker(parent, functions_client.revoke_sessions, session),
                   on_failed, done=on_done)
+
+
+def delete_account(parent, session, on_done, on_failed):
+    return _start(AccountWorker(parent, functions_client.delete_account, session),
+                  on_failed, done=on_done)

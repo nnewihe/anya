@@ -42,6 +42,9 @@ class GateScreen(QWidget):
     """Emits `entitled(Entitlement, Session)` when the app should be shown."""
 
     entitled = pyqtSignal(object, object)
+    # Session or None, whenever someone signs in or out on this screen: the
+    # header's greeting and Settings button belong to app.py.
+    session_changed = pyqtSignal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -57,6 +60,12 @@ class GateScreen(QWidget):
 
     def apply_state(self, result, session):
         """Called by app.py with whatever the launch check found."""
+        if session is None:
+            # Signed out, or the account was deleted, from Settings: a checkout
+            # being waited on belongs to nobody now.
+            self._stop_polling()
+            self._waiting.setVisible(False)
+            self._recheck_btn.setVisible(False)
         self._session = session
         state = result.state
 
@@ -265,7 +274,7 @@ class GateScreen(QWidget):
         self._recheck_btn.clicked.connect(self._start_polling)
         lay.addWidget(self._recheck_btn)
 
-        self._signout_btn = QPushButton("Sign out")
+        self._signout_btn = QPushButton("Log out")
         self._signout_btn.setStyleSheet(self._link_css())
         self._signout_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._signout_btn.setFlat(True)
@@ -388,7 +397,9 @@ class GateScreen(QWidget):
     def _sign_out(self):
         import authstore
         authstore.clear()
+        self._stop_polling()
         self._session = None
+        self.session_changed.emit(None)
         self._create_mode = False
         self._email.clear()
         self._password.clear()
@@ -417,6 +428,7 @@ class GateScreen(QWidget):
         self._busy(False)
         self._password.clear()
         self._session = session
+        self.session_changed.emit(session)
         self.apply_state(result, session)
 
     def _on_auth_failed(self, message):

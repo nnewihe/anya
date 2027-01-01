@@ -45,6 +45,7 @@ def test_create_portal_session_returns_a_bare_url_string(fake_call):
     ("get_entitlement", "getEntitlement"),
     ("cancel_and_refund", "cancelAndRefund"),
     ("revoke_sessions", "revokeSessions"),
+    ("delete_account", "deleteAccount"),
 ])
 def test_the_other_callables_return_the_whole_dict(fake_call, fn, expected_name):
     result = getattr(functions_client, fn)("tok")
